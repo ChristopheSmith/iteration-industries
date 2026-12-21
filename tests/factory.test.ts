@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
     initializeFactory,
     transferModule,
-    advanceFactory
+    advanceFactory,
+    type ModuleKind,
+    type FactoryState
 } from "../src/factory";
 
 describe("Factory migration", () => {
@@ -37,6 +39,27 @@ describe("Factory migration", () => {
 
         expect(() => transferModule(state, "RAM"))
             .toThrow();
+    });
+
+    it("rejects unknown modules", () => {
+        const initial = initializeFactory();
+
+        expect(() => transferModule(initial, "Test" as ModuleKind))
+            .toThrow("Module not found");
+    });
+
+    it("rejects missing modules", () => {
+        const partialState: FactoryState = {
+            index: 0,
+            modules: [
+                { id: "CPU", location: 0 },
+                { id: "RAM", location: 0 }
+                // "BUS" is intentionally missing
+            ]
+        };
+
+        expect(() => transferModule(partialState, "BUS"))
+            .toThrow("Module not found");
     });
 
     it("rejects incomplete migration", () => {
