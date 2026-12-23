@@ -1,19 +1,19 @@
 import { serve } from "inngest/next";
-
 import { inngest } from "../../../inngest/client";
 
-import {
-    testWorkflow
-} from "../../../inngest/functions";
-
-import {
-    migrateFactory
-} from "../../../inngest/migration";
+import { startFactory } from "../../../inngest/functions/start";
+import { departmentAgent } from "../../../inngest/functions/department";
+import { collectReports } from "../../../inngest/functions/collect";
+import { directorAgent } from "../../../inngest/functions/director";
+import { migrateFactory } from "../../../inngest/functions/migration";
 
 export const { GET, POST, PUT } = serve({
     client: inngest,
     functions: [
-        testWorkflow,
+        startFactory,
+        departmentAgent,
+        collectReports,
+        directorAgent,
         migrateFactory
     ]
 });
