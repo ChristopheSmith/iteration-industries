@@ -1,16 +1,25 @@
 {
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "scripts": {
-    "start": "tsx src/main.ts",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "factory": "tsx src/main.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:modules": "vitest run tests/modules",
-    "test:integration": "vitest run tests/integration",
     "typecheck": "tsc --noEmit"
-}
+  },
+  "dependencies": {
+    "inngest": "^4.28.1",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
 }
