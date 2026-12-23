@@ -4,7 +4,17 @@ Entry to the 12 Days or Weird Workflows contest
 
 ## Status
 
-Working on feature 2 adding functionality to each module such as CPU granting compute, RAM storing active memory, and BUS handling transfers.
-- Added module search functions
-- NEed to update the factory operations
-- Need to add the module operations
+Functional modules and tests have been added the next steps are adding resource constaints
+
+npx tsx src/main.ts       
+
+npx vitest run
+
+Terminal Command            - Description
+----------------------------|----------------
+npm start	                - Run the factory
+npm test	                - Run all automated tests
+npm run test:watch	        - Automatically rerun tests during development
+npm run test:modules	    - Test individual modules
+npm run test:integration	- Test complete factory functionality
+npm run typecheck	        - Check TypeScript compilation with a configured tsconfig.json
