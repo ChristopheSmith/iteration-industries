@@ -76,4 +76,3 @@ workflow execution. No real LLM calls are made in the current version.
 The [deployment guide](docs/deployment.md) covers the unresolved Zod/Inngest
 security advisory and the release gate. Do not enable the public controls until
 the review and hosted acceptance checks are complete.
-
