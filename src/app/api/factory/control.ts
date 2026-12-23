@@ -1,30 +1,57 @@
 import { inngest } from "../../../inngest/client";
+import { authorizeDemoAction } from "../../../server/public-demo";
 
 type Action = "start" | "approve" | "stop";
-
-export function localOnly(): Response | undefined {
-    if (process.env.NODE_ENV !== "development") {
-        return Response.json(
-            { error: "Factory controls are enabled only in local development." },
-            { status: 403 }
-        );
-    }
-}
 
 export function isSessionId(value: unknown): value is string {
     return typeof value === "string" &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
-export async function sendFactoryEvent(request: Request, action: Action) {
-    const forbidden = localOnly();
-    if (forbidden) return forbidden;
+// Application controls only carry a UUID and an optional boolean. Bound
+// the stream as well as the declared length before parsing attacker input.
+async function readSmallJson(request: Request): Promise<unknown> {
+    const maximum = 1024;
+    if (Number(request.headers.get("content-length")) > maximum) {
+        throw new RangeError("Request too large.");
+    }
+    const reader = request.body?.getReader();
+    if (!reader) return null;
+    const decoder = new TextDecoder();
+    let size = 0;
+    let text = "";
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > maximum) {
+                await reader.cancel().catch(() => undefined);
+                throw new RangeError("Request too large.");
+            }
+            text += decoder.decode(value, { stream: true });
+        }
+        text += decoder.decode();
+        return JSON.parse(text);
+    } finally {
+        reader.releaseLock();
+    }
+}
 
+export async function sendFactoryEvent(request: Request, action: Action) {
     if (!request.headers.get("content-type")?.includes("application/json")) {
         return Response.json({ error: "Expected JSON." }, { status: 415 });
     }
 
-    const body: unknown = await request.json().catch(() => null);
+    let body: unknown;
+    try {
+        body = await readSmallJson(request);
+    } catch (error) {
+        if (error instanceof RangeError) {
+            return Response.json({ error: "Request too large." }, { status: 413 });
+        }
+        return Response.json({ error: "Invalid JSON." }, { status: 400 });
+    }
     if (typeof body !== "object" || body === null || !("sessionId" in body) ||
         !isSessionId(body.sessionId)) {
         return Response.json({ error: "Invalid session ID." }, { status: 400 });
@@ -35,6 +62,9 @@ export async function sendFactoryEvent(request: Request, action: Action) {
         (!("approved" in body) || typeof body.approved !== "boolean")) {
         return Response.json({ error: "Expected a boolean approval." }, { status: 400 });
     }
+
+    const forbidden = await authorizeDemoAction(request, sessionId, action);
+    if (forbidden) return forbidden;
 
     try {
         switch (action) {
@@ -61,7 +91,8 @@ export async function sendFactoryEvent(request: Request, action: Action) {
 
         return Response.json({ success: true, sessionId }, { status: 202 });
     } catch (error) {
-        console.error("Unable to send factory event", error);
+        if (process.env.NODE_ENV === "development") console.error("Unable to send factory event", error);
+        else console.error("Unable to send factory event");
         return Response.json({ error: "Unable to contact Inngest." }, { status: 502 });
     }
 }

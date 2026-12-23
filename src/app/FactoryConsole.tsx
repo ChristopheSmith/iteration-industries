@@ -18,8 +18,8 @@ function FactoryFloor({ state, complete }: { state: FactoryState; complete: bool
     return (
         <div className={styles.floor}>
             <div className={styles.bayLabels}>
-                <div>Site A <span>{complete ? "DECOMMISSIONED" : "DISPATCH"}</span></div>
-                <div>Site B <span>{complete ? "OPERATIONAL" : "RECEIVING"}</span></div>
+                <div>Plot {String(source).padStart(6, "0")} <span>{complete ? "DECOMMISSIONED" : "DISPATCH"}</span></div>
+                <div>Plot {String(source + 1).padStart(6, "0")} <span>{complete ? "OPERATIONAL" : "RECEIVING"}</span></div>
             </div>
             <div className={styles.tracks}>
                 {modules.map(id => {
@@ -43,19 +43,23 @@ function FactoryFloor({ state, complete }: { state: FactoryState; complete: bool
     );
 }
 
-export default function FactoryConsole({ sessionId }: { sessionId: string }) {
+export default function FactoryConsole({ sessionId, capability }: { sessionId: string; capability?: string }) {
     const channel = useMemo(() => factoryChannel({ sessionId }), [sessionId]);
     const getToken = useCallback(async (): Promise<ClientSubscriptionToken> => {
-        const response = await fetch(`/api/factory/token?sessionId=${sessionId}`, { cache: "no-store" });
-        if (!response.ok) throw new Error("Cannot connect to Inngest. Is the dev server running?");
+        const response = await fetch(`/api/factory/token?sessionId=${sessionId}`, {
+            cache: "no-store",
+            headers: capability ? { Authorization: `Bearer ${capability}` } : {}
+        });
+        if (!response.ok) throw new Error((await response.json()).error ?? "Cannot connect to Inngest.");
         return response.json();
-    }, [sessionId]);
+    }, [sessionId, capability]);
 
     const { connectionStatus, runStatus, messages, error } = useRealtime({
         channel,
         topics: ["status"] as const,
         token: getToken,
         pauseOnHidden: false,
+        reconnect: !capability,
         autoCloseOnTerminal: false,
         historyLimit: 40
     });
@@ -91,7 +95,10 @@ export default function FactoryConsole({ sessionId }: { sessionId: string }) {
         try {
             const response = await fetch(`/api/factory/${action}`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    ...(capability ? { Authorization: `Bearer ${capability}` } : {})
+                },
                 body: JSON.stringify({ sessionId, ...(action === "approve" ? { approved } : {}) })
             });
             if (!response.ok) throw new Error((await response.json()).error ?? "Request failed");

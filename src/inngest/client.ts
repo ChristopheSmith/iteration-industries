@@ -3,5 +3,6 @@ import { scoreMiddleware } from "inngest/experimental";
 
 export const inngest = new Inngest({
     id: "iteration-industries",
-    middleware: [scoreMiddleware()]
+    middleware: [scoreMiddleware()],
+    checkpointing: { maxRuntime: "40s" }
 });

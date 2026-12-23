@@ -7,6 +7,8 @@ import { collectReports } from "../../../inngest/functions/collect";
 import { directorAgent } from "../../../inngest/functions/director";
 import { migrateFactory } from "../../../inngest/functions/migration";
 
+export const maxDuration = 60;
+
 export const { GET, POST, PUT } = serve({
     client: inngest,
     functions: [
