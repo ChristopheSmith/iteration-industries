@@ -1,5 +1,5 @@
 import { FactoryState, ModuleKind } from './types';
-import { getModule } from '../modules';
+import { assertCanTransfer } from '../modules';
 
 /**
  * Moves a single hardware module from the current factory index to `state.index + 1`.
@@ -21,24 +21,7 @@ export function transferModule(
     const source = state.index;
     const destination = source + 1;
 
-    // Validate required modules and locations.
-    getModule(state, moduleId, source);
-    getModule(state, "BUS", source);
-
-    // Enforce transportation rules.
-    if (moduleId === "BUS") {
-
-        const remaining = state.modules.some(
-            m => m.id !== "BUS" &&
-                 m.location === source
-        );
-
-        if (remaining) {
-            throw new Error(
-                "BUS cannot leave remaining modules behind"
-            );
-        }
-    }
+    assertCanTransfer(state, moduleId, source);
 
     // Return a new state struct with only the matching module's location updated
     return {
