@@ -10,6 +10,7 @@ import { migrateFactory } from "../../src/inngest/functions/migration";
 import { validatePlan } from "../../src/agents/validatePlan";
 import { initializeFactory, type FactoryState, type ModuleKind } from "../../src/factory";
 import { readMemory, writeMemory } from "../../src/modules/ram";
+import { MAX_MIGRATIONS, CONTINUATION_TIMEOUT } from "../../src/factory/iteration";
 import { mockDepartmentAgent, mockDirectorAgent } from "../../src/agents/mock";
 import type { DepartmentReport, MigrationPlan } from "../../src/agents/types";
 import type { FactoryActivity, FactoryProgress } from "../../src/inngest/factory-progress";
@@ -59,20 +60,22 @@ function activities(step: ReturnType<typeof fakeSteps>): FactoryActivity[] {
 
 function fakeSteps(options: {
     approval?: { data: { approved: boolean } } | null;
+    continuation?: { data: { approved: boolean } } | null;
     proposal?: (attempt: number) => MigrationPlan;
 } = {}) {
     return {
         run: vi.fn(async <T>(_id: string, operation: () => T): Promise<T> => operation()),
         sendEvent: vi.fn(async (_id: string, _events: unknown) => ({ ids: ["test"] })),
         invoke: vi.fn(async (_id: string, request: { data: { attempt: number; feedback: string; state: FactoryState } }) => {
-            const plan = (options.proposal ?? mockDirectorAgent)(request.data.attempt);
+            const plan = options.proposal ? options.proposal(request.data.attempt) : mockDirectorAgent(request.data.attempt, request.data.state.index);
             const evaluation = validatePlan(request.data.state, plan.route);
             if (!evaluation.valid) throw new NonRetriableError(`${PLAN_REJECTED} ${evaluation.reason}`);
             return plan;
         }),
         score: vi.fn(async (_id: string, _score: { name: string; value: boolean }) => undefined),
-        waitForEvent: vi.fn(async (_id: string, _options: unknown) =>
-            options.approval === undefined ? { data: { approved: true } } : options.approval
+        waitForEvent: vi.fn(async (id: string, _options: unknown) =>
+            id === "await-continuation" ? options.continuation ?? null
+                : options.approval === undefined ? { data: { approved: true } } : options.approval
         ),
         sleep: vi.fn(async (_id: string, _duration: string) => undefined),
         realtime: {
@@ -194,8 +197,11 @@ describe("Migration handler", () => {
         expect(statusPublications(step).find(item => item.phase === "plan-rejected")).toMatchObject({
             attempt: 1, failedFast: true, message: expect.stringMatching(/BUS cannot leave/)
         });
-        expect(step.waitForEvent).toHaveBeenCalledExactlyOnceWith("await-authorization", {
+        expect(step.waitForEvent).toHaveBeenNthCalledWith(1, "await-authorization", {
             event: "factory/approved", match: "data.sessionId", timeout: "2m"
+        });
+        expect(step.waitForEvent).toHaveBeenNthCalledWith(2, "await-continuation", {
+            event: "factory/continue", match: "data.sessionId", timeout: CONTINUATION_TIMEOUT
         });
         expect(step.run.mock.calls.map(([id]) => id)).toEqual([
             "confirm-plan-2", "transfer-RAM", "transfer-CPU", "transfer-BUS", "advance-factory"
@@ -206,7 +212,7 @@ describe("Migration handler", () => {
         ]);
         const progress = statusPublications(step);
         expect(progress.map(item => item.phase)).toEqual([
-            "reports-ready", "plan-rejected", "waiting-approval", "preparing", "transferred", "transferred", "transferred", "complete"
+            "reports-ready", "plan-rejected", "waiting-approval", "preparing", "transferred", "transferred", "transferred", "complete", "complete"
         ]);
         const transfers = progress.filter(item => item.phase === "transferred");
         expect(transfers.map(item => item.moduleId)).toEqual(["RAM", "CPU", "BUS"]);
@@ -224,6 +230,46 @@ describe("Migration handler", () => {
             ["planning", 1], ["planning", 2], ["selection", undefined]
         ]);
         expect(radio.at(-1)?.lines.at(-1)?.text).toMatch(/authorization required/i);
+    });
+
+    it("retains the same modules and RAM data across exactly five explicitly authorized relocations", async () => {
+        const step = fakeSteps({ continuation: { data: { approved: true } } });
+        const original = writeMemory(initializeFactory(), 0, "identity", "original");
+        const snapshot = structuredClone(original);
+        const result = await run(step, original) as { status: string; state: FactoryState };
+        expect(result.status).toBe("complete");
+        expect(result.state.index).toBe(MAX_MIGRATIONS);
+        expect(result.state.modules).toHaveLength(3);
+        expect(result.state.modules.every(m => m.location === MAX_MIGRATIONS)).toBe(true);
+        expect(readMemory(result.state, MAX_MIGRATIONS, "identity")).toBe("original");
+        expect(original).toEqual(snapshot);
+        const progress = statusPublications(step);
+        const transfers = progress.filter(p => p.phase === "transferred");
+        expect(transfers).toHaveLength(3 * MAX_MIGRATIONS);
+        for (let index = 0; index < MAX_MIGRATIONS; index++) {
+            const moves = transfers.filter(p => p.state.index === index);
+            expect(moves.map(p => p.moduleId)).toEqual(index % 2 ? ["CPU", "RAM", "BUS"] : ["RAM", "CPU", "BUS"]);
+            expect(moves.map(p => p.state.modules.filter(m => m.location === index + 1).length)).toEqual([1, 2, 3]);
+            expect(progress.filter(p => p.phase === "plan-rejected" && p.state.index === index)).toHaveLength(1);
+        }
+        expect(step.invoke).toHaveBeenCalledTimes(MAX_MIGRATIONS * 2);
+        expect(step.waitForEvent).toHaveBeenCalledTimes(2);
+        expect(step.sendEvent).not.toHaveBeenCalled();
+        expect(progress.filter(p => p.canContinue === true)).toHaveLength(1);
+        expect(progress.at(-1)).toMatchObject({ phase: "complete", canContinue: false, state: result.state });
+        for (const fn of [step.run, step.invoke, step.sleep, step.realtime.publish]) {
+            const ids = fn.mock.calls.map(([id]) => id);
+            expect(new Set(ids).size).toBe(ids.length);
+        }
+        expect(new Set(activities(step).map(a => a.id)).size).toBe(activities(step).length);
+    });
+
+    it("cannot start additional migrations without an affirmative continuation event", async () => {
+        const step = fakeSteps({ continuation: { data: { approved: false } } });
+        const result = await run(step);
+        expect(result).toMatchObject({ status: "complete", state: { index: 1 } });
+        expect(step.invoke).toHaveBeenCalledTimes(2);
+        expect(statusPublications(step).at(-1)).toMatchObject({ phase: "complete", canContinue: false });
     });
 
     it("starts both initial branches before either resolves, then picks the lowest valid candidate number", async () => {

@@ -15,7 +15,7 @@ export function deriveActivity(messages: readonly FactoryViewMessage[], history:
         if (entry?.id && Array.isArray(entry.lines) && !received.has(entry.id)) received.set(entry.id, entry);
     }
     const entries = Array.from(received.values());
-    const dossier = history.find(item => item.reports)?.reports;
+    const dossier = history.findLast(item => item.reports)?.reports;
     const reports = new Map<ModuleKind, DepartmentReport>();
     for (const entry of entries) {
         if (entry.stage === "report" && entry.report) reports.set(entry.report.role, entry.report);

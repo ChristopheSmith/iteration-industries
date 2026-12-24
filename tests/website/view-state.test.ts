@@ -40,6 +40,14 @@ describe("Factory view-state regressions", () => {
             complete: true, terminal: true, waiting: false, stoppingAllowed: false, state: reconstructed
         });
     });
+    it("retains the reveal and distinguishes a completed checkpoint from the next active iteration", () => {
+        const checkpoint = progress("complete", { state: reconstructed, canContinue: true });
+        expect(view({ messages: [status(checkpoint)] })).toMatchObject({ complete: true, canContinue: true, hasRevealed: true });
+        expect(view({ messages: [status(checkpoint), status(progress("cycle-complete", { state: reconstructed, automatic: true }))] }))
+            .toMatchObject({ settled: true, complete: false, terminal: false, canContinue: false, hasRevealed: true, stoppingAllowed: true });
+        expect(view({ messages: [status(checkpoint), status(progress("reports-ready", { state: reconstructed }))] }))
+            .toMatchObject({ settled: false, complete: false, terminal: false, canContinue: false, hasRevealed: true });
+    });
     it.each(["cancelled", "failed"])("retains the last confirmed positions when %s", runStatus => {
         expect(view({ messages: [status(progress("transferred", { state: ramMoved }))], runStatus }))
             .toMatchObject({ terminal: true, complete: false, stoppingAllowed: false, state: ramMoved });

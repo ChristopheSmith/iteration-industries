@@ -163,8 +163,8 @@
 .arrayCell b { font-size: 12px; }
 .miniFactory { height: 45px; display: flex; justify-content: center; align-items: end; gap: 3px; opacity: .25; border-bottom: 2px solid #758a7b; }
 .miniFactory i { width: 22%; height: 22px; background: #8ba494; border: 1px solid #b5c5b0; }
-.miniFactory i:first-child { height: 33px; }
-.miniFactory i:last-child { height: 14px; }
+.miniFactory i[data-role="CPU"] { height: 33px; }
+.miniFactory i[data-role="BUS"] { height: 14px; }
 .arrayCell[data-current="true"] .miniFactory { opacity: 1; }
 .reveal .punchline { color: #f0c86c; font: 650 17px/1.4 system-ui,sans-serif; }
 .reveal pre { display: inline-block; text-align: left; margin: 14px auto 0; font-size: clamp(9px, 2.5vw, 12px); background: #0f201b; padding: 12px; border-radius: 4px; white-space: pre-wrap; }
@@ -183,3 +183,49 @@
 .sourceLink:hover { color: white; }
 
 .observation { border-left: 2px solid #dbb96d; padding-left: 9px; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* The first reconstruction pulls the camera back from two sites to an
+   enormous schematic array, then reveals the one-line operation. No sites
+   are animated as visited until an authoritative migration advances i. */
+.reveal { overflow: hidden; position: relative; padding: clamp(16px, 3vw, 38px); background: radial-gradient(ellipse at 18% 25%, #364e3c 0, #142722 48%, #081612 100%); }
+.horizon { margin: 18px auto 12px; border: 1px solid #698476; border-radius: 8px; background: #0a1814; position: relative; max-width: 1000px; padding: 16px; }
+.horizonTitle { display:flex; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; }
+.horizonTitle b { color: #f0c86c; font: 700 clamp(22px, 4vw, 40px)/1.1 monospace; }
+.horizonTitle span { font-size: 11px; letter-spacing: .06em; }
+.horizonViewport { position: relative; height: clamp(155px, 22vw, 270px); overflow: hidden; margin: 12px -6px 0; perspective: 850px; mask-image: linear-gradient(to bottom, black 0%, black 84%, transparent 100%); }
+.horizonGrid { display: grid; grid-template-columns: repeat(12,minmax(0,1fr)); gap: clamp(3px, .6vw, 8px); transform-origin: 5% 9%; padding: 6px 12px 30px; animation: cameraPullback 2.5s cubic-bezier(.18,.8,.25,1) both; }
+.horizonPlot { aspect-ratio: 2.35; background: #24362c; border: 1px dashed #52675a; position: relative; border-radius: 2px; }
+.horizonPlot[data-vacated="true"] { background: #0a1713; border-color: #64766a; }
+.horizonPlot[data-current="true"] { border: 2px solid #f0c86c; background: #8f703850; box-shadow: 0 0 18px #f0c86c70; }
+.horizonPlot[data-current="true"]::after { content: "i"; position:absolute; bottom: -3px; right: 1px; color:#ffe5a8; font-size: clamp(8px,1.1vw,15px); font-weight: 900; }
+.horizonMachine { display: flex; align-items: flex-end; gap: 2px; position: absolute; inset: 20% 25% 20% 10%; }
+.horizonMachine i { width: 30%; height: 70%; background: #dec487; box-shadow: 0 2px 0 #09130f; border: 1px solid #fff4c0; }
+.horizonMachine i[data-role="RAM"] { height: 95%; background: #91c2ae; }
+.horizonMachine i[data-role="BUS"] { height: 55%; background: #c5aa8d; }
+.horizonEllipsis { position:absolute; bottom: 4px; left:50%; transform:translateX(-50%); font-size: 28px!important; }
+.horizonCaption { color: #bdcfbf; margin: 8px 0 0; font: 12px/1.4 system-ui,sans-serif; }
+.arrayWindow { grid-template-columns: repeat(6,minmax(0,1fr)); max-width: 650px; animation: revealArray 900ms 1.1s both; }
+.arrayCell[data-vacated="true"] { background:#071612a0; }
+.arrayCell[data-current="true"] { box-shadow: 0 0 18px #edc06835; }
+.arrayCell .arrayMarker { letter-spacing: 0; white-space: nowrap; font-size: clamp(7px,1.2vw,10px); }
+.punchlineReveal { animation: punchlineIn .8s 1.7s both; }
+.increment { display:block; font: 900 clamp(70px,14vw,172px)/1 monospace; color:#ffe2a0; letter-spacing: -.1em; margin: 20px auto 3px; text-shadow: 0 4px #604c26, 0 0 34px #edc06840; padding-right: .1em; }
+.reveal .punchlineReveal code { font-size: clamp(17px,3vw,31px); }
+.loopControls { margin: 22px auto 0; border-top: 1px solid #698476; padding-top: 16px; max-width: 680px; }
+.loopControls > span { color:#d0dbcd; letter-spacing:.05em; }
+.loopControls button { margin: 12px auto 0; display: block; background: #f0c86c; color:#152019; font: 750 13px/1.4 system-ui,sans-serif; border: 1px solid #f0c86c; border-radius: 4px; padding: 11px 18px; cursor: pointer; }
+.loopControls button:disabled { opacity: .6; cursor: not-allowed; }
+.loopControls p { color:#b7c8b9; font:12px/1.5 system-ui,sans-serif; }
+.loopControls button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+@keyframes cameraPullback { 0% { transform: scale(5.5); opacity: .4; } 12% { opacity:1; } 100% { transform: scale(1); opacity:1; } }
+@keyframes revealArray { from { opacity:0; transform: translateY(10px); } to { opacity:1; transform:translateY(0); } }
+@keyframes punchlineIn { from { opacity:0; transform:scale(.94); } to { opacity:1; transform:scale(1); } }
+@media(max-width: 540px) { .horizonViewport { height: 124px; } .horizon { padding:10px; } .horizonGrid { padding:4px; } .arrayCell { padding: 3px; } .arrayCell .miniFactory { height: 33px; } .arrayCell .miniFactory i[data-role="CPU"] { height: 27px; } }
+@media(prefers-reduced-motion: reduce) { .horizonGrid,.arrayWindow,.punchlineReveal { animation:none!important; transform:none; } }
+
+/* Actual parts are shown at both sites while a migration is in flight. */
+.horizonPlot[data-receiving="true"], .arrayCell[data-receiving="true"] { border-color: #90cbb7; background: #346b5955; color: #a9dac8; }
+.arrayCell[data-receiving="true"] .miniFactory { opacity: 1; }
+.miniFactory i[data-role="CPU"] { background: #dec487; }
+.miniFactory i[data-role="RAM"] { background: #91c2ae; }
+.miniFactory i[data-role="BUS"] { background: #c5aa8d; }

@@ -31,7 +31,7 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
         pauseOnHidden: false,
         reconnect: !capability,
         autoCloseOnTerminal: false,
-        historyLimit: 100 // Retain the complete bounded commissioning sample set.
+        historyLimit: 160 // Retain the commissioning evidence and bounded iteration dialogue.
     });
     const { connectionStatus, runStatus, messages, error } = useRealtime({
         channel,
@@ -40,7 +40,7 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
         pauseOnHidden: false,
         reconnect: !capability,
         autoCloseOnTerminal: false,
-        historyLimit: 40
+        historyLimit: 100
     });
 
     const [started, setStarted] = useState(false);
@@ -48,7 +48,7 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
     const [notice, setNotice] = useState("");
     const requestInFlight = useRef(false);
     const {
-        history, latest, state, complete, terminal, connected,
+        history, latest, state, complete, settled, canContinue, hasRevealed, terminal, connected,
         waiting, stoppingAllowed, visibleNotice, status
     } = deriveFactoryView({
         messages: messages.all, connectionStatus, runStatus, started, notice
@@ -62,31 +62,32 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
 
     const revealRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        if (complete) {
+        if (hasRevealed) {
             const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
             revealRef.current?.scrollIntoView?.({ behavior: reduced ? "instant" : "smooth", block: "nearest" });
         }
-    }, [complete]);
+    }, [hasRevealed]);
 
-    async function send(action: "start" | "approve" | "stop", approved?: boolean) {
+    async function send(action: "start" | "approve" | "stop" | "continue", approved?: boolean) {
         if (requestInFlight.current) return;
         requestInFlight.current = true;
         setPending(true);
         setNotice("");
         try {
-            const response = await fetch(`/api/factory/${action}`, {
+            const response = await fetch(`/api/factory/${action === "continue" ? "approve" : action}`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
                     ...(capability ? { Authorization: `Bearer ${capability}` } : {})
                 },
-                body: JSON.stringify({ sessionId, ...(action === "approve" ? { approved } : {}) })
+                body: JSON.stringify({ sessionId, ...(action === "approve" ? { approved } : action === "continue" ? { approved: true, intent: "continue" } : {}) })
             });
             if (!response.ok) throw new Error((await response.json()).error ?? "Request failed");
             if (action === "start") setStarted(true);
             else if (action === "approve") {
                 setNotice("Authorization sent. If it remains waiting, retry the decision.");
-            } else setNotice("Stop requested. Waiting for cancellation.");
+            } else if (action === "continue") setNotice("Continuation sent. Waiting for the successor to begin.");
+            else setNotice("Stop requested. Waiting for cancellation.");
         } catch (error) {
             setNotice(error instanceof Error ? error.message : "Request failed.");
         } finally {
@@ -120,7 +121,7 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
                             <button className={styles.secondary} disabled={pending} onClick={() => send("approve", false)}>Deny</button>
                         </>
                     )}
-                    {stoppingAllowed && (
+                    {stoppingAllowed && !hasRevealed && (
                         <button className={styles.secondary} disabled={pending} onClick={() => send("stop")}>Stop</button>
                     )}
                     {terminal && (
@@ -130,16 +131,20 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
             </section>
             <div className={styles.status} aria-live="polite">
                 <span>{status}</span>
-                <small>{visibleNotice || error?.message}</small>
+                <small>{!hasRevealed && visibleNotice || error?.message}</small>
             </div>
             <div className={styles.panels}>
                 <section className={styles.panel}>
-                    <div className={styles.panelTitle}><h2>Assembly floor</h2><span>{state.modules.filter(module => module.location === (complete ? state.index : state.index + 1)).length}/3 delivered</span></div>
-                    <FactoryFloor state={state} complete={complete} active={started && !terminal} phase={latest?.phase} />
+                    <div className={styles.panelTitle}><h2>Assembly floor</h2><span>{state.modules.filter(module => module.location === (settled ? state.index : state.index + 1)).length}/3 delivered</span></div>
+                    <FactoryFloor key={settled ? state.index - 1 : state.index} state={state} complete={settled} active={!!latest && !terminal} phase={latest?.phase} />
                 </section>
                 <RadioRoom activity={activity} latest={latest} started={started} terminal={terminal} connected={radioConnected} />
             </div>
-            {complete && <div ref={revealRef}><IndexReveal index={state.index} /></div>}
+            {hasRevealed && <div ref={revealRef}><IndexReveal state={state}
+                running={!terminal} halted={terminal && !complete}
+                canContinue={canContinue} pending={pending || !connected}
+                onContinue={() => send("continue")} onStop={() => send("stop")}
+                notice={visibleNotice} /></div>}
             <WorkflowInspector entries={activity.entries} history={history} waiting={waiting} terminal={terminal} cancelled={runStatus === "cancelled"} />
             <section className={styles.panel}>
                 <div className={styles.panelTitle}><h2>Operations log</h2></div>

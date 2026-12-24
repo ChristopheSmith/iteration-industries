@@ -17,13 +17,13 @@ export const directorAgent = inngest.createFunction(
     },
     async ({ event, step }) => {
         const { attempt, state, sessionId } = event.data;
-        const plan = await step.run("propose-plan", () => mockDirectorAgent(attempt));
+        const plan = await step.run("propose-plan", () => mockDirectorAgent(attempt, state.index));
         const evaluation = await step.run("validate-candidate", () => validatePlan(state, plan.route));
 
         // Score the actual simulated result before terminating a bad branch.
         await step.score("score-candidate", { name: "valid-migration-plan", value: evaluation.valid });
         await step.realtime.publish("candidate-evaluation", activityChannel({ sessionId }).activity, {
-            id: `evaluation-${attempt}`, stage: "evaluation", attempt, valid: evaluation.valid,
+            id: state.index === 0 ? `evaluation-${attempt}` : `cycle-${state.index}-evaluation-${attempt}`, stage: "evaluation", attempt, valid: evaluation.valid, index: state.index,
             lines: planDialogue(plan, evaluation)
         });
 

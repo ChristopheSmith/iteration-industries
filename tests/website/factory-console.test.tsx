@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { transferModule } from "../../src/factory";
 import FactoryConsole from "../../src/app/FactoryConsole";
 import { initial, sessionId, ramMoved, reconstructed, progress, status } from "./fixtures";
 
@@ -188,4 +189,34 @@ describe("Factory visitor controls", () => {
         expect(screen.queryByText("MISSION ACCOMPLISHED")).toBeNull();
         expect(button("Start factory").disabled).toBe(false);
     });
+    it("offers the bounded loop only on a confirmed checkpoint and sends separate authorization", async () => {
+        const checkpoint = status(progress("complete", { state: reconstructed, canContinue: true }));
+        realtime({ messages: { all: [checkpoint] } });
+        const { rerender, container } = render(consoleElement());
+        fireEvent.click(button("Run 4 more migrations"));
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/factory/approve", expect.objectContaining({
+            body: JSON.stringify({ sessionId, approved: true, intent: "continue" })
+        })));
+        expect(container.querySelector('[data-index="1"][data-current="true"]')).toBeTruthy();
+        realtime({ messages: { all: [checkpoint, status(progress("cycle-complete", { state: reconstructed, automatic: true }))] } });
+        rerender(consoleElement());
+        expect(screen.queryByRole("button", { name: "Run 4 more migrations" })).toBeNull();
+        expect(button("Stop")).toBeTruthy();
+        expect(screen.getByText("ITERATION IN PROGRESS")).toBeTruthy();
+    });
+    it("reveals actual module locations in the array while the successor is assembled", () => {
+        const checkpoint = status(progress("complete", { state: reconstructed, canContinue: true }));
+        realtime({ messages: { all: [checkpoint] } });
+        const { rerender, container } = render(consoleElement());
+        const moved = transferModule(reconstructed, "CPU");
+        realtime({ messages: { all: [checkpoint, status(progress("transferred", { state: moved, automatic: true }))] } });
+        rerender(consoleElement());
+        const source = container.querySelector('[data-index="1"][data-current="true"]');
+        const successor = container.querySelector('[data-index="2"][data-receiving="true"]');
+        expect(source?.querySelectorAll("[data-array-module]")).toHaveLength(2);
+        expect(successor?.querySelector('[data-array-module="CPU"]')).toBeTruthy();
+        expect(container.querySelectorAll("[data-array-module]")).toHaveLength(3);
+        expect(screen.getByText("index: 0 → 1")).toBeTruthy();
+    });
+
 });

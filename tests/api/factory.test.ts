@@ -46,6 +46,14 @@ describe("Local factory HTTP controls", () => {
         expect((await stop(post({ sessionId }))).status).toBe(202);
         expect(send).toHaveBeenCalledExactlyOnceWith({ name: "factory/stop", data: { sessionId } });
     });
+    it("uses a distinct event for the explicitly authorized bounded continuation", async () => {
+        expect((await approve(post({ sessionId, approved: true, intent: "continue", count: 9999 }))).status).toBe(202);
+        expect(send).toHaveBeenCalledExactlyOnceWith({ name: "factory/continue", data: { sessionId, approved: true } });
+    });
+    it.each([{ approved: false, intent: "continue" }, { approved: true, intent: "anything" }])("rejects malformed continuation %j", async fields => {
+        expect((await approve(post({ sessionId, ...fields }))).status).toBe(400);
+        expect(send).not.toHaveBeenCalled();
+    });
 
     it.each([{}, null, { sessionId: "invalid" }])("blocks invalid start body %j", async body => {
         expect((await start(post(body))).status).toBe(400);
@@ -97,6 +105,7 @@ describe("Local factory HTTP controls", () => {
         for (const route of [start, approve, stop]) {
             expect((await route(post({ sessionId, approved: true }))).status).toBe(403);
         }
+        expect((await approve(post({ sessionId, approved: true, intent: "continue" }))).status).toBe(403);
         expect((await token(new Request(`http://localhost/api/factory/token?sessionId=${sessionId}`))).status).toBe(403);
         expect(send).not.toHaveBeenCalled();
         expect(getToken).not.toHaveBeenCalled();

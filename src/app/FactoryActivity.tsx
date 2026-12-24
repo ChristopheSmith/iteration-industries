@@ -1,5 +1,7 @@
 import { personalities } from "../agents/personality";
 import type { FactoryActivity as Activity, FactoryProgress } from "../inngest/factory-progress";
+import type { FactoryState } from "../factory";
+import { MAX_MIGRATIONS } from "../factory/iteration";
 import { deriveActivity, primitiveEvidence } from "./factory-activity-view";
 import styles from "./factory.module.css";
 
@@ -46,7 +48,7 @@ export function RadioRoom({ activity, latest, started, terminal, connected }: {
                 {entries.length === 0 && <li className={styles.radioEmpty}>No transmissions. Start the factory to open departmental communications.</li>}
                 {[...entries].reverse().map(entry => (
                     <li className={styles.transmission} key={entry.id} data-activity={entry.stage}>
-                        {entry.attempt !== undefined && <div className={styles.attempt}>PLAN {entry.attempt}{entry.valid !== undefined && <span data-valid={entry.valid}>{entry.valid ? "PASSED" : "REJECTED"}</span>}</div>}
+                        {entry.attempt !== undefined && <div className={styles.attempt}>{entry.index ? `PLOT ${entry.index} · ` : ""}PLAN {entry.attempt}{entry.valid !== undefined && <span data-valid={entry.valid}>{entry.valid ? "PASSED" : "REJECTED"}</span>}</div>}
                         {entry.lines.map((line, i) => (
                             <div key={i} className={styles.dialogue} data-role={line.speaker}>
                                 <b>{line.speaker === "DIRECTOR" ? "DIR" : line.speaker}</b><p>{line.text}</p>
@@ -88,25 +90,65 @@ export function WorkflowInspector({ entries, history, waiting, terminal, cancell
     );
 }
 
-export function IndexReveal({ index }: { index: number }) {
-    // An illustrative array window, not a new simulated population of factories.
+export function IndexReveal({ state, running, halted, canContinue, pending, onContinue, onStop, notice }: {
+    state: FactoryState; running: boolean; halted: boolean; canContinue: boolean;
+    pending: boolean; onContinue: () => void; onStop: () => void; notice: string;
+}) {
+    // A schematic horizon: draw each actual module at its authoritative site,
+    // including when the original and successor are both partially occupied.
+    const { index, modules } = state;
+    const at = (plot: number) => modules.filter(module => module.location === plot);
     const first = Math.max(0, index - 2);
     return (
-        <section className={styles.reveal} aria-live="polite">
-            <div className={styles.revealHead}><span>MISSION ACCOMPLISHED</span><span>CAMERA / WIDE ANGLE</span></div>
-            <div className={styles.arrayWindow} aria-label="Illustration of an array and the iterator's new position">
-                {Array.from({ length: 5 }, (_, offset) => first + offset).map(plot => (
-                    <div className={styles.arrayCell} data-index={plot} data-current={plot === index} key={plot}>
-                        <span className={styles.arrayMarker}>{plot === index ? "▼ i" : plot === index - 1 ? "PREVIOUS" : " "}</span>
-                        <div className={styles.miniFactory} aria-hidden="true"><i /><i /><i /></div>
-                        <b>[{plot}]</b>
+        <section className={styles.reveal} aria-label="The iterator revealed">
+            <div className={styles.revealHead}><span>{halted ? "ITERATOR HALTED" : running ? "ITERATION IN PROGRESS" : "MISSION ACCOMPLISHED"}</span><span>CAMERA / PULLBACK</span></div>
+            <div className={styles.horizon}>
+                <div className={styles.horizonTitle}><b>sites[]</b><span>Confirmed iterator: {String(index).padStart(6, "0")}</span></div>
+                <div className={styles.horizonViewport} aria-hidden="true">
+                    <div className={styles.horizonGrid}>
+                        {Array.from({ length: 96 }, (_, plot) => {
+                            const parts = at(plot);
+                            return (
+                                <div key={plot} className={styles.horizonPlot}
+                                    data-current={plot === index} data-occupied={parts.length > 0}
+                                    data-receiving={plot === index + 1 && parts.length > 0} data-vacated={plot < index}>
+                                    {parts.length > 0 && <div className={styles.horizonMachine}>{parts.map(part => <i key={part.id} data-role={part.id} />)}</div>}
+                                </div>
+                            );
+                        })}
                     </div>
-                ))}
+                    <span className={styles.horizonEllipsis}>···</span>
+                </div>
+                <p className={styles.horizonCaption}>One factory, three modules. Empty sites stretch beyond the frame.</p>
             </div>
-            <code>index: {index - 1} → {index}</code>
-            <p>Three departments. One director. One integer increment.</p>
-            <p className={styles.punchline}>You're not the factory manager. You're the iterator.</p>
-            <pre>{`for (let i = 0; i < sites.length; i++)\n    migrateFactory(i);`}</pre>
+            <div className={styles.arrayWindow} aria-label="Illustration of an array and the iterator's new position">
+                {Array.from({ length: 6 }, (_, offset) => first + offset).map(plot => {
+                    const parts = at(plot);
+                    const receiving = plot === index + 1 && parts.length > 0;
+                    return (
+                        <div className={styles.arrayCell} data-index={plot} data-current={plot === index} data-receiving={receiving} data-vacated={plot < index} key={plot}>
+                            <span className={styles.arrayMarker}>{plot === index ? "▼ i" : plot < index ? "VACATED" : receiving ? "RECEIVING" : "EMPTY"}</span>
+                            <div className={styles.miniFactory} aria-hidden="true">{parts.map(part => <i key={part.id} data-array-module={part.id} data-role={part.id} />)}</div>
+                            <b>[{plot}]</b>
+                        </div>
+                    );
+                })}
+            </div>
+            <div className={styles.punchlineReveal}>
+                <p>Three departments. One director. All that machinery, just to execute:</p>
+                <strong className={styles.increment}>i++;</strong>
+                <code aria-live="polite">index: {index - 1} → {index}</code>
+                <p className={styles.punchline}>You're not the factory manager. You're the iterator.</p>
+                <pre>{`for (let i = 0; i < sites.length; i++)\n    migrateFactory(i);`}</pre>
+            </div>
+            <div className={styles.loopControls}>
+                <span aria-live="polite">{index}/{MAX_MIGRATIONS} relocations completed this session</span>
+                {canContinue && <button type="button" disabled={pending} onClick={onContinue}>Run {MAX_MIGRATIONS - 1} more migrations</button>}
+                {running && <button type="button" disabled={pending} onClick={onStop}>Stop</button>}
+                {canContinue && <p>Authorize the successor to repeat the process automatically, with new plans each time. Public demo limit: {MAX_MIGRATIONS} relocations.</p>}
+                {index >= MAX_MIGRATIONS && <p>The iterator has reached this session's safety limit. The array does not end here.</p>}
+                {notice && <p role="status">{notice}</p>}
+            </div>
         </section>
     );
 }

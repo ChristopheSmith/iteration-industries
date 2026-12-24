@@ -3,7 +3,10 @@ import { NonRetriableError } from "inngest";
 import type { MigrationPlan } from "../../agents/types";
 import { inngest } from "../client";
 import { directorAgent, PLAN_REJECTED } from "./director";
-import { planningDialogue } from "../../agents/personality";
+import { iterationDialogue, planningDialogue } from "../../agents/personality";
+import { mockDepartmentAgent } from "../../agents/mock";
+import { CONTINUATION_TIMEOUT, MAX_MIGRATIONS } from "../../factory/iteration";
+import type { DepartmentReport } from "../../agents/types";
 import { validatePlan } from "../../agents/validatePlan";
 import { activityChannel, factoryChannel } from "../factory-progress";
 
@@ -37,162 +40,207 @@ export const migrateFactory = inngest.createFunction(
 
         const channel = factoryChannel({ sessionId: event.data.sessionId });
 
-        await step.realtime.publish("reports-ready", channel.status, {
-            phase: "reports-ready",
-            state,
-            message: "Departmental dossier received. Director launching competing plans.",
-            reports: event.data.reports
-        });
+        let reports: DepartmentReport[] = event.data.reports;
 
-        const activity = activityChannel({ sessionId: event.data.sessionId }).activity;
-
-        let acceptedRoute: ModuleKind[] | undefined;
-        let feedback = "";
-
-        // First two candidates are truly independent, parallel invocations.
-        // If neither is valid, allow one final attempt with their feedback.
-        for (const attempts of [[1, 2], [3]]) {
-            for (const attempt of attempts) {
-                await step.realtime.publish(`director-thinking-${attempt}`, activity, {
-                    id: `planning-${attempt}`, stage: "planning", attempt, lines: planningDialogue(attempt)
+        // No new start event, no client-supplied state, and no unbounded
+        // recursion. The server controls the maximum number of migrations.
+        for (let round = 0; round < MAX_MIGRATIONS; round++) {
+            const sourceIndex = state.index;
+            const key = (name: string) => round === 0 ? name : `cycle-${sourceIndex}-${name}`;
+            if (round > 0) {
+                reports = await step.run(key("refresh-dossier"), () =>
+                    (["CPU", "RAM", "BUS"] as const).map(role => mockDepartmentAgent(role)));
+                await step.realtime.publish(key("reopen-dossier"), activityChannel({ sessionId: event.data.sessionId }).activity, {
+                    id: key("reopen-dossier"), index: sourceIndex, stage: "dossier", lines: iterationDialogue(sourceIndex)
                 });
             }
-
-            const outcomes = await Promise.allSettled(attempts.map(attempt =>
-                step.invoke(`request-plan-${attempt}`, {
-                    function: directorAgent,
-                    data: {
-                        sessionId: event.data.sessionId,
-                        attempt, state, reports: event.data.reports, feedback
-                    },
-                    timeout: "30s"
-                })
-            ));
-
-            // Stable ordering makes selection deterministic even when candidates
-            // finish out of order. Never use a rejected or unvalidated route.
-            let selected: { attempt: number; plan: MigrationPlan } | undefined;
-            const failures: string[] = [];
-            for (const [i, outcome] of outcomes.entries()) {
-                const attempt = attempts[i];
-                if (outcome.status === "rejected") {
-                    const raw = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
-                    const marker = raw.indexOf(PLAN_REJECTED);
-                    const failedFast = marker >= 0;
-                    const message = failedFast ? raw.slice(marker + PLAN_REJECTED.length).trim()
-                        : "Candidate did not return a validated route.";
-                    failures.push(message);
-                    await step.realtime.publish(`plan-rejected-${attempt}`, channel.status, {
-                        phase: "plan-rejected", state, attempt, failedFast, message
-                    });
-                    continue;
-                }
-                const plan = outcome.value;
-                // Defence in depth: validate again at the authority boundary.
-                const evaluation = await step.run(`confirm-plan-${attempt}`, () => validatePlan(state, plan.route));
-                if (!evaluation.valid) {
-                    failures.push(evaluation.reason);
-                    await step.realtime.publish(`plan-rejected-${attempt}`, channel.status, {
-                        phase: "plan-rejected", state, attempt, plan, message: evaluation.reason
-                    });
-                    continue;
-                }
-                selected ??= { attempt, plan };
-            }
-
-            if (selected) {
-                const { attempt, plan } = selected;
-                acceptedRoute = plan.route;
-                await step.realtime.publish(`director-selection-${attempt}`, activity, {
-                    id: `selected-${attempt}`, stage: "selection", lines: [
-                        { speaker: "DIRECTOR", text: `Candidate ${attempt} wins. Move the parts in that order.` },
-                        { speaker: "CONTROL", text: "Evaluation passed. Human authorization required." }
-                    ]
-                });
-                await step.realtime.publish(`plan-accepted-${attempt}`, channel.status, {
-                    phase: "waiting-approval", state, attempt, plan,
-                    message: "Migration plan approved by inspection. Awaiting authorization."
-                });
-                break;
-            }
-
-            feedback = failures.join(" | ");
-        }
-
-        // Fail fast if the planning budget was exhausted.
-        if (!acceptedRoute) {
-            await step.realtime.publish("planning-failed", channel.status, {
-                phase: "failed",
+            await step.realtime.publish(key("reports-ready"), channel.status, {
+                phase: "reports-ready",
                 state,
-                message: "No valid migration plan found after three attempts."
+                message: "Departmental dossier received. Director launching competing plans.",
+                reports
             });
-            throw new NonRetriableError(
-                "No valid migration plan found."
-            );
-        }
 
-        // Require user authorization.
-        const approval = await step.waitForEvent(
-            "await-authorization",
-            {
-                event: "factory/approved",
-                match: "data.sessionId",
-                timeout: "2m"
+            const activity = activityChannel({ sessionId: event.data.sessionId }).activity;
+
+            let acceptedRoute: ModuleKind[] | undefined;
+            let feedback = "";
+
+            // First two candidates are truly independent, parallel invocations.
+            // If neither is valid, allow one final attempt with their feedback.
+            for (const attempts of [[1, 2], [3]]) {
+                for (const attempt of attempts) {
+                    await step.realtime.publish(key(`director-thinking-${attempt}`), activity, {
+                        id: key(`planning-${attempt}`), index: sourceIndex, stage: "planning", attempt, lines: planningDialogue(attempt)
+                    });
+                }
+
+                const outcomes = await Promise.allSettled(attempts.map(attempt =>
+                    step.invoke(key(`request-plan-${attempt}`), {
+                        function: directorAgent,
+                        data: {
+                            sessionId: event.data.sessionId,
+                            attempt, state, reports, feedback
+                        },
+                        timeout: "30s"
+                    })
+                ));
+
+                // Stable ordering makes selection deterministic even when candidates
+                // finish out of order. Never use a rejected or unvalidated route.
+                let selected: { attempt: number; plan: MigrationPlan } | undefined;
+                const failures: string[] = [];
+                for (const [i, outcome] of outcomes.entries()) {
+                    const attempt = attempts[i];
+                    if (outcome.status === "rejected") {
+                        const raw = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+                        const marker = raw.indexOf(PLAN_REJECTED);
+                        const failedFast = marker >= 0;
+                        const message = failedFast ? raw.slice(marker + PLAN_REJECTED.length).trim()
+                            : "Candidate did not return a validated route.";
+                        failures.push(message);
+                        await step.realtime.publish(key(`plan-rejected-${attempt}`), channel.status, {
+                            phase: "plan-rejected", state, attempt, failedFast, message
+                        });
+                        continue;
+                    }
+                    const plan = outcome.value;
+                    // Defence in depth: validate again at the authority boundary.
+                    const evaluation = await step.run(key(`confirm-plan-${attempt}`), () => validatePlan(state, plan.route));
+                    if (!evaluation.valid) {
+                        failures.push(evaluation.reason);
+                        await step.realtime.publish(key(`plan-rejected-${attempt}`), channel.status, {
+                            phase: "plan-rejected", state, attempt, plan, message: evaluation.reason
+                        });
+                        continue;
+                    }
+                    selected ??= { attempt, plan };
+                }
+
+                if (selected) {
+                    const { attempt, plan } = selected;
+                    acceptedRoute = plan.route;
+                    await step.realtime.publish(key(`director-selection-${attempt}`), activity, {
+                        id: key(`selected-${attempt}`), index: sourceIndex, stage: "selection", lines: [
+                            { speaker: "DIRECTOR", text: `Candidate ${attempt} wins. Move the parts in that order.` },
+                            { speaker: "CONTROL", text: round === 0 ? "Evaluation passed. Human authorization required." : "Evaluation passed. Existing continuation authorization covers this iteration." }
+                        ]
+                    });
+                    await step.realtime.publish(key(`plan-accepted-${attempt}`), channel.status, {
+                        phase: round === 0 ? "waiting-approval" : "preparing", state, attempt, plan,
+                        automatic: round > 0,
+                        message: round === 0 ? "Migration plan approved by inspection. Awaiting authorization." : "Migration plan approved by inspection under continuation authorization."
+                    });
+                    break;
+                }
+
+                feedback = failures.join(" | ");
             }
-        );
 
-        if (!approval || approval.data.approved !== true) {
-            await step.realtime.publish("authorization-stopped", channel.status, {
-                phase: "stopped",
+            // Fail fast if the planning budget was exhausted.
+            if (!acceptedRoute) {
+                await step.realtime.publish(key("planning-failed"), channel.status, {
+                    phase: "failed",
+                    state,
+                    message: "No valid migration plan found after three attempts."
+                });
+                throw new NonRetriableError(
+                    "No valid migration plan found."
+                );
+            }
+
+            // Require user authorization.
+            const approval = round === 0 ? await step.waitForEvent(
+                key("await-authorization"),
+                {
+                    event: "factory/approved",
+                    match: "data.sessionId",
+                    timeout: "2m"
+                }
+            ) : { data: { approved: true } };
+
+            if (!approval || approval.data.approved !== true) {
+                await step.realtime.publish(key("authorization-stopped"), channel.status, {
+                    phase: "stopped",
+                    state,
+                    message: approval ? "Authorization denied." : "Authorization timed out."
+                });
+                return {
+                    status: "stopped",
+                    state
+                };
+            }
+
+            // Prepare transportation infrastructure.
+            await step.realtime.publish(key("preparing"), channel.status, {
+                phase: "preparing",
                 state,
-                message: approval ? "Authorization denied." : "Authorization timed out."
+                message: round === 0 ? "Authorization received. Preparing machinery." : "Continuation authorized. Preparing the next relocation.",
+                automatic: round > 0
             });
-            return {
-                status: "stopped",
-                state
-            };
-        }
+            await step.sleep(key("prepare-machinery"), "2s");
 
-        // Prepare transportation infrastructure.
-        await step.realtime.publish("preparing", channel.status, {
-            phase: "preparing",
-            state,
-            message: "Authorization received. Preparing machinery."
-        });
-        await step.sleep("prepare-machinery", "2s");
+            // Execute the accepted route.
+            for (const moduleId of acceptedRoute) {
 
-        // Execute the accepted route.
-        for (const moduleId of acceptedRoute) {
+                state = await step.run(
+                    key(`transfer-${moduleId}`),
+                    () => transferModule(state, moduleId)
+                );
 
+                await step.realtime.publish(key(`moved-${moduleId}`), channel.status, {
+                    phase: "transferred",
+                    state,
+                    automatic: round > 0,
+                    moduleId,
+                    message: `${moduleId} transferred to the receiving factory.`
+                });
+
+                await step.sleep(
+                    key(`install-${moduleId}`),
+                    "2s"
+                );
+            }
+
+            // Accomplish the incredibly important mission.
             state = await step.run(
-                `transfer-${moduleId}`,
-                () => transferModule(state, moduleId)
+                key("advance-factory"),
+                () => advanceFactory(state)
             );
 
-            await step.realtime.publish(`moved-${moduleId}`, channel.status, {
-                phase: "transferred",
+            const finalRound = round === MAX_MIGRATIONS - 1;
+            await step.realtime.publish(key("migration-complete"), channel.status, {
+                phase: round === 0 || finalRound ? "complete" : "cycle-complete",
                 state,
-                moduleId,
-                message: `${moduleId} transferred to the receiving factory.`
+                canContinue: round === 0 && !finalRound,
+                automatic: round > 0 && !finalRound,
+                message: finalRound ? "Reconstruction complete. Session iteration limit reached."
+                    : "Reconstruction complete. Index advanced."
             });
 
-            await step.sleep(
-                `install-${moduleId}`,
-                "2s"
-            );
+            if (round === 0 && !finalRound) {
+                // The first mission is complete. Doing any more work requires a
+                // separate user decision on the same authenticated session.
+                const continuation = await step.waitForEvent(key("await-continuation"), {
+                    event: "factory/continue",
+                    match: "data.sessionId",
+                    timeout: CONTINUATION_TIMEOUT
+                });
+                if (!continuation || continuation.data.approved !== true) {
+                    await step.realtime.publish(key("continuation-closed"), channel.status, {
+                        phase: "complete", state, canContinue: false,
+                        message: "Reconstruction complete. Continuation window closed."
+                    });
+                    break;
+                }
+                await step.realtime.publish(key("continuation-authorized"), channel.status, {
+                    phase: "cycle-complete", state, canContinue: false, automatic: true,
+                    message: "Continuation authorized. Successor will repeat the process four more times."
+                });
+            }
+            if (!finalRound) await step.sleep(key("handoff"), "2s");
+
         }
-
-        // Accomplish the incredibly important mission.
-        state = await step.run(
-            "advance-factory",
-            () => advanceFactory(state)
-        );
-
-        await step.realtime.publish("migration-complete", channel.status, {
-            phase: "complete",
-            state,
-            message: "Reconstruction complete. Index advanced."
-        });
 
         return {
             status: "complete",

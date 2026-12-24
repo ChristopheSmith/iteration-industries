@@ -1,8 +1,9 @@
 # Factory experience — live radio and workflow inspector
 
-This feature extends the single-migration MVP; it does not change the factory
-engine, authorization policy, deployment configuration, scoring, or migration
-route. The final goal is intentionally not displayed before successful completion.
+This feature extends the single-migration MVP; it preserves the factory engine,
+deployment configuration and scoring. The final goal is intentionally not
+displayed before successful completion. The [iterator finale](iterator.md)
+adds a separately authorized, bounded continuation and varied valid routes.
 
 ## Roles and their voices
 
@@ -23,9 +24,12 @@ flowchart TD
     C --> D[Migration: invoke two competing candidates]
     D --> E[Validate each cloned factory and score candidate]
     E -->|Both rejected, one attempt remains| D
-    E -->|Valid| F[Wait for human authorization]
+    E -->|Valid first cycle| F[Wait for human authorization]
+    E -->|Valid after continuation authorization| G
     F -->|Authorized| G[Sleep, transfer, install]
     G --> H[Advance index once]
+    H -->|First checkpoint: optional continuation| D
+    H -->|Authorized remaining cycles, capped at five relocations| D
     F -->|Denied or timed out| I[Stop without advancing]
     A --> N[CPU commissioning queue]
     N -.-> J[Activity channel]
@@ -94,15 +98,16 @@ The commissioning extension adds six registered functions and eleven
 bounded extra runs per admitted session (see [commissioning](commissioning.md)).
 The two separate Realtime subscriptions use the same two token requests
 against the existing eight-token session quota; public admission/start
-limits and the session capability are unchanged. Each channel keeps up to
-40 recent non-lifecycle messages in the browser. Public reconnect behavior
+limits and the session capability are unchanged. The browser retains up to
+100 status and 160 activity messages. Public reconnect behavior
 is unchanged.
 
 No persistent transcript or simulated additional factories. The array reveal
-is a visual metaphor for the actual index change, not a claim of continuous
-execution. The user can start a new bounded session after completion.
-Do not turn on unbounded chained workflows before introducing enforceable
-generation, spend, time and cancellation budgets.
+is a schematic horizon of unoccupied plots, with the factory at its
+server-confirmed index. The user may authorize four more real migrations
+after the first result; otherwise no more work starts. A new session still
+starts at zero. Do not enable unbounded chained workflows before introducing
+enforceable generation, spend, time and cancellation budgets.
 
 ## Verification
 

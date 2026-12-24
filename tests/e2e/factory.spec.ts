@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-test("a visitor sees the real factory move and advance exactly one index", async ({ page }, testInfo) => {
+test("a visitor discovers the iterator and can authorize four more real relocations", async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Factory operations" })).toBeVisible();
     await expect(page.getByText("LIVE CONNECTION", { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -52,6 +53,24 @@ test("a visitor sees the real factory move and advance exactly one index", async
     await expect(modules).toHaveCount(3);
     await expect(page.getByRole("button", { name: "New session" })).toBeVisible();
     if (process.env.FACTORY_CAPTURE_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("revealed.png"), fullPage: true, animations: "disabled" });
+    // The first checkpoint does not automatically start another relocation.
+    // Clicking the distinctly labelled continuation is a separate authorization.
+    await expect(page.getByRole("button", { name: "Run 4 more migrations" })).toBeVisible();
+    await page.getByRole("button", { name: "Run 4 more migrations" }).click();
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(radio).toContainText("Last time Records went first.", { timeout: 45_000 });
+    await expect(radio).toContainText("CPU → RAM → BUS", { timeout: 45_000 });
+    await expect(page.locator('[data-module][data-location="2"]')).toHaveCount(3, { timeout: 60_000 });
+    await expect(page.getByText("index: 1 → 2", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-module][data-location="5"]')).toHaveCount(3, { timeout: 140_000 });
+    await expect(page.getByText("index: 4 → 5", { exact: true })).toBeVisible({ timeout: 40_000 });
+    await expect(page.locator('[data-index="5"][data-current="true"]')).toBeVisible();
+    await expect(page.getByText("5/5 relocations completed this session")).toBeVisible();
+    await expect(page.getByText("12/12 observed", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run 4 more migrations" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "New session" })).toBeVisible();
+    await expect(modules).toHaveCount(3);
+    if (process.env.FACTORY_CAPTURE_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("final-iterator.png"), fullPage: true, animations: "disabled" });
 });
 
 test("a visitor can deny migration without any module moving or index reveal", async ({ page }) => {

@@ -26,6 +26,24 @@ export function planningDialogue(attempt: number): DialogueLine[] {
             : "I have taken the committee's extremely constructive criticism under advisement. Last revision." }];
 }
 
+// Deliberately recurring office politics. The next snapshot is inherited
+// from the preceding reconstruction, not a fresh initialization.
+export function iterationDialogue(index: number): DialogueLine[] {
+    return index % 2 === 1 ? [
+        { speaker: "CONTROL", text: "Successor commissioned. The next plot is immediately adjacent. Reopening the migration dossier." },
+        { speaker: "CPU", text: "Last time Records went first. This time Engineering goes first. I have been extremely patient." },
+        { speaker: "RAM", text: "That is not what the minutes say. I am reopening the minutes." },
+        { speaker: "BUS", text: "I will repeat this as often as necessary: I go last." },
+        { speaker: "DIRECTOR", text: "Excellent. We have achieved precisely the same disagreement in the opposite order." }
+    ] : [
+        { speaker: "CONTROL", text: "All three original components accounted for. New plot, same mandate." },
+        { speaker: "RAM", text: "Engineering had its turn. Records now requires a transfer before Engineering alters anything." },
+        { speaker: "CPU", text: "We moved an entire factory just to have this meeting again?" },
+        { speaker: "BUS", text: "I still have to move both of you. I am running out of ways to explain this." },
+        { speaker: "DIRECTOR", text: "The previous policy was temporary. Let us establish a new temporary policy." }
+    ];
+}
+
 export function planDialogue(plan: MigrationPlan, evaluation: { valid: boolean; reason: string }): DialogueLine[] {
     const proposal: DialogueLine = { speaker: "DIRECTOR", text: "Proposed order: " + (Array.isArray(plan.route) ? plan.route.join(" → ") : "invalid route") + ". " + plan.reasoning };
     if (evaluation.valid) return [

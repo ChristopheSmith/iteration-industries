@@ -13,6 +13,7 @@ export type FactoryProgress = {
         | "waiting-approval"
         | "preparing"
         | "transferred"
+        | "cycle-complete"
         | "complete"
         | "stopped"
         | "failed";
@@ -23,6 +24,8 @@ export type FactoryProgress = {
     failedFast?: boolean;
     plan?: MigrationPlan;
     moduleId?: ModuleKind;
+    canContinue?: boolean;
+    automatic?: boolean;
 };
 
 export const factoryChannel = realtime.channel({
@@ -43,6 +46,7 @@ export type FactoryActivity = {
     report?: DepartmentReport;
     attempt?: number;
     valid?: boolean;
+    index?: number;
 };
 
 export const activityChannel = realtime.channel({

@@ -62,6 +62,11 @@ export async function sendFactoryEvent(request: Request, action: Action) {
         (!("approved" in body) || typeof body.approved !== "boolean")) {
         return Response.json({ error: "Expected a boolean approval." }, { status: 400 });
     }
+    const continuation = action === "approve" && "intent" in body && body.intent === "continue";
+    if (action === "approve" && "intent" in body &&
+        (!continuation || !("approved" in body) || body.approved !== true)) {
+        return Response.json({ error: "Invalid continuation authorization." }, { status: 400 });
+    }
 
     const forbidden = await authorizeDemoAction(request, sessionId, action);
     if (forbidden) return forbidden;
@@ -77,7 +82,7 @@ export async function sendFactoryEvent(request: Request, action: Action) {
                 break;
             case "approve":
                 await inngest.send({
-                    name: "factory/approved",
+                    name: continuation ? "factory/continue" : "factory/approved",
                     data: { sessionId, approved: "approved" in body && body.approved }
                 });
                 break;

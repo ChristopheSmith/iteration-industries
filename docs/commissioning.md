@@ -1,6 +1,7 @@
 # Departmental affairs — exercising all twelve primitives
 
-The factory does one real migration. Its agents are deterministic mock
+The factory does one real migration by default, with an optional
+[bounded continuation](iterator.md). Its agents are deterministic mock
 personas, and their disagreements have real workflow consequences.
 
 ## Competing routes

@@ -56,7 +56,8 @@ bounds incoming JSON to 1 KiB. The browser gets only a session capability
 and the scoped subscription token, not signing/event/Redis keys.
 
 The public mode still runs **one generation per session**, with mock agents.
-It does not implement persistent factory state or an endless loop.
+It does not implement persistent cross-session factory state or an endless
+loop. See the [bounded iterator continuation](iterator.md).
 
 ### Default application resource limits
 
@@ -72,7 +73,7 @@ It does not implement persistent factory state or an endless loop.
 | Stop requests per session | 2 | Repeated cancellation events |
 | Director plan attempts | 3 | Bounded planning |
 | Authorization wait | 2 min | Bounded waiting |
-| Migrations per session | 1 | No autonomous loop or LLM spend |
+| Migrations per session | 1 by default; 5 with explicit continuation | Server-enforced cap; no unbounded loop or LLM spend |
 
 The total counters have no expiry and survive deployments if the same Redis
 database and key namespace survive. A fresh database/reset/namespace change
