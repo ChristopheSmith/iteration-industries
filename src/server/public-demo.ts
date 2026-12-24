@@ -24,23 +24,73 @@ function positiveInteger(value: string | undefined, fallback: number, maximum: n
 
 // Fail closed: enabling the flag alone is insufficient.
 export function publicDemoConfig(): DemoConfig | undefined {
-    if (process.env.FACTORY_PUBLIC_DEMO !== "true") return undefined;
-    const secret = process.env.FACTORY_SESSION_SECRET;
-    const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
-    const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-    if (!secret || secret.length < 32 || !redisUrl || !redisToken ||
-        !process.env.INNGEST_EVENT_KEY || !process.env.INNGEST_SIGNING_KEY ||
-        process.env.INNGEST_DEV) {
+    if (process.env.FACTORY_PUBLIC_DEMO !== "true") {
+        console.warn("Factory commissioning: Demo is disabled.");
+        return undefined;
+    }
+
+    const secret = process.env.FACTORY_SESSION_SECRET ?? "";
+    const redisUrl = process.env.UPSTASH_REDIS_REST_URL ?? "";
+    const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN ?? "";
+
+    const checks = {
+        FACTORY_SESSION_SECRET: secret.length >= 32,
+        UPSTASH_REDIS_REST_URL: Boolean(redisUrl),
+        UPSTASH_REDIS_REST_TOKEN: Boolean(redisToken),
+
+        FACTORY_INNGEST_EVENT_KEY: Boolean(
+            process.env.FACTORY_INNGEST_EVENT_KEY ||
+            process.env.INNGEST_EVENT_KEY
+        ),
+
+        FACTORY_INNGEST_SIGNING_KEY: Boolean(
+            process.env.FACTORY_INNGEST_SIGNING_KEY ||
+            process.env.INNGEST_SIGNING_KEY
+        ),
+
+        "INNGEST_DEV must be unset": !process.env.INNGEST_DEV
+    };
+
+    const invalid = Object.entries(checks)
+        .filter(([, valid]) => !valid)
+        .map(([name]) => name);
+
+    if (invalid.length > 0) {
+        console.error(
+            "Factory commissioning: Missing or invalid configuration:",
+            invalid
+        );
+
         throw new Error("Public demo configuration is incomplete.");
     }
-    const url = new URL(redisUrl);
-    if (url.protocol !== "https:") throw new Error("Redis REST must use HTTPS.");
-    return {
-        secret, redisUrl, redisToken,
-        maxSessions: positiveInteger(process.env.FACTORY_MAX_ADMISSIONS, 150, 10000),
-        maxStarts: positiveInteger(process.env.FACTORY_MAX_STARTS, 50, 10000),
-        startsPerMinute: positiveInteger(process.env.FACTORY_STARTS_PER_MINUTE, 2, 60)
-    };
+
+    try {
+        const url = new URL(redisUrl);
+
+        if (url.protocol !== "https:") {
+            throw new Error("Redis REST must use HTTPS.");
+        }
+
+        return {
+            secret,
+            redisUrl,
+            redisToken,
+            maxSessions: positiveInteger(
+                process.env.FACTORY_MAX_ADMISSIONS, 150, 10000
+            ),
+            maxStarts: positiveInteger(
+                process.env.FACTORY_MAX_STARTS, 50, 10000
+            ),
+            startsPerMinute: positiveInteger(
+                process.env.FACTORY_STARTS_PER_MINUTE, 2, 60
+            )
+        };
+    } catch (error) {
+        console.error(
+            "Factory commissioning: Invalid Redis URL or quota configuration."
+        );
+        throw error;
+    }
 }
 
 function signature(sessionId: string, expires: number, secret: string) {
