@@ -56,6 +56,8 @@ describe("Production admission routes", () => {
             INNGEST_EVENT_KEY: "test-event",
             INNGEST_SIGNING_KEY: "test-sign",
             INNGEST_DEV: "",
+            FACTORY_INNGEST_EVENT_KEY: "",
+            FACTORY_INNGEST_SIGNING_KEY: "",
             FACTORY_MAX_ADMISSIONS: "150",
             FACTORY_MAX_STARTS: "50",
             FACTORY_STARTS_PER_MINUTE: "2"
@@ -82,6 +84,17 @@ describe("Production admission routes", () => {
             expect(send).not.toHaveBeenCalled();
         }
     );
+
+    it("authorizes production actions using only explicit custom Inngest credentials", async () => {
+        vi.stubEnv("INNGEST_SIGNING_KEY", "");
+        vi.stubEnv("INNGEST_EVENT_KEY", "");
+        vi.stubEnv("FACTORY_INNGEST_SIGNING_KEY", "test-custom-sign");
+        vi.stubEnv("FACTORY_INNGEST_EVENT_KEY", "test-custom-event");
+        expect((await token(subscribe(session, bearer()))).status).toBe(200);
+        expect((await start(post({ sessionId: session }, bearer()))).status).toBe(202);
+        expect(getToken).toHaveBeenCalledTimes(1);
+        expect(send).toHaveBeenCalledTimes(1);
+    });
 
     it("rejects Inngest development mode in production", async () => {
         vi.stubEnv("INNGEST_DEV", "1");

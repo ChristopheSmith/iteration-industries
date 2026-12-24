@@ -2,46 +2,13 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useRealtime, type ClientSubscriptionToken } from "inngest/react";
-import { initializeFactory, type FactoryState, type ModuleKind } from "../factory";
-import { factoryChannel, type FactoryProgress } from "../inngest/factory-progress";
+import type { ModuleKind } from "../factory";
+import { factoryChannel } from "../inngest/factory-progress";
+import FactoryFloor from "./FactoryFloor";
+import { deriveFactoryView } from "./factory-view-state";
 import styles from "./factory.module.css";
 
 const modules: ModuleKind[] = ["CPU", "RAM", "BUS"];
-const moduleNames = {
-    CPU: "Computational systems",
-    RAM: "Memory systems",
-    BUS: "Transport infrastructure"
-};
-
-function FactoryFloor({ state, complete }: { state: FactoryState; complete: boolean }) {
-    const source = complete ? state.index - 1 : state.index;
-    return (
-        <div className={styles.floor}>
-            <div className={styles.bayLabels}>
-                <div>Plot {String(source).padStart(6, "0")} <span>{complete ? "DECOMMISSIONED" : "DISPATCH"}</span></div>
-                <div>Plot {String(source + 1).padStart(6, "0")} <span>{complete ? "OPERATIONAL" : "RECEIVING"}</span></div>
-            </div>
-            <div className={styles.tracks}>
-                {modules.map(id => {
-                    const module = state.modules.find(item => item.id === id);
-                    const moved = module?.location === source + 1;
-                    return (
-                        <div className={styles.track} key={id}>
-                            <div className={styles.rail} />
-                            <div className={styles.destination} />
-                            {module && (
-                                <div className={`${styles.machine} ${styles[id]} ${moved ? styles.moved : ""}`}>
-                                    <div className={styles.machineName}><i /> {id}</div>
-                                    <small>{moduleNames[id]}</small>
-                                </div>
-                            )}
-                        </div>
-                    );
-                })}
-            </div>
-        </div>
-    );
-}
 
 export default function FactoryConsole({ sessionId, capability }: { sessionId: string; capability?: string }) {
     const channel = useMemo(() => factoryChannel({ sessionId }), [sessionId]);
@@ -68,24 +35,12 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
     const [pending, setPending] = useState(false);
     const [notice, setNotice] = useState("");
     const requestInFlight = useRef(false);
-    const history = messages.all
-        .filter(message => message.kind === "data" && message.topic === "status")
-        .map(message => message.data as FactoryProgress);
-    const latest = history.at(-1);
-    const state = latest?.state ?? initializeFactory();
-    const complete = latest?.phase === "complete";
-    const terminal = complete || latest?.phase === "stopped" || latest?.phase === "failed" ||
-        runStatus === "cancelled" || runStatus === "failed";
-    const connected = connectionStatus === "open";
-    const waiting = latest?.phase === "waiting-approval" && !terminal;
-    const stoppingAllowed = !!latest && !terminal;
-    const reports = history.find(item => item.reports)?.reports;
-    // A send acknowledgment is not the same as a workflow transition.
-    const visibleNotice = (notice.startsWith("Authorization sent.") && !waiting) ||
-        (notice.startsWith("Stop requested.") && terminal) ? "" : notice;
-    const status = runStatus === "cancelled" ? "Migration cancelled."
-        : runStatus === "failed" ? "Workflow failed. Check the Inngest run."
-        : latest?.message ?? (started ? "Collecting departmental reports…" : "Awaiting initialization.");
+    const {
+        history, latest, state, complete, terminal, connected,
+        waiting, stoppingAllowed, reports, visibleNotice, status
+    } = deriveFactoryView({
+        messages: messages.all, connectionStatus, runStatus, started, notice
+    });
 
     async function send(action: "start" | "approve" | "stop", approved?: boolean) {
         if (requestInFlight.current) return;
