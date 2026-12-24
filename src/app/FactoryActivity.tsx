@@ -73,7 +73,7 @@ export function WorkflowInspector({ entries, history, waiting, terminal, cancell
             <div className={styles.primitiveGrid}>
                 {steps.map(step => (
                     <details key={step.day} className={styles.primitive} data-day={step.day} data-evidence={step.evidence}>
-                        <summary><span className={styles.day}>{String(step.day).padStart(2, "0")}</span><span><b>{step.name}</b><small>{labels[step.evidence]}</small></span></summary>
+                        <summary><span className={styles.day}>{String(step.day).padStart(2, "0")}</span><span><b>{step.name}</b><small>{labels[step.evidence]}{step.progress ? ` · ${step.progress}` : ""}</small></span></summary>
                         <p>{step.detail}</p>
                         {step.observation && <p className={styles.observation}>{step.observation}</p>}
                         {step.sources.map(source => (

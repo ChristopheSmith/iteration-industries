@@ -37,7 +37,7 @@ export const primitives = [
     { day: 4, name: "Wait for event", sources: ["functions/migration.ts"], detail: "step.waitForEvent waits up to 2 minutes for this session's decision." },
     { day: 5, name: "Sleep & cancel", sources: ["functions/migration.ts", "functions/commissioning.ts"], detail: "step.sleep stages installation; cancelOn stops a disposable rehearsal independently." },
     { day: 6, name: "Concurrency", sources: ["functions/department.ts", "functions/commissioning.ts"], detail: "One work step at a time per session; commissioning measures three contending windows." },
-    { day: 7, name: "Throttle", sources: ["functions/department.ts", "functions/commissioning.ts"], detail: "Rate-limited departmental runs; commissioning samples four starts in a separate keyed 2s queue, including initial burst capacity." },
+    { day: 7, name: "Throttle", sources: ["functions/department.ts", "functions/commissioning.ts"], detail: "Four simultaneously submitted pings enter a separate keyed 5s queue. The inspector records actual releases and elapsed time." },
     { day: 8, name: "Debounce", sources: ["functions/start.ts", "functions/commissioning.ts"], detail: "Commissioning sends three distinct revisions to a keyed 3s debounce and watches which executes." },
     { day: 9, name: "Fan-out", sources: ["functions/start.ts"], detail: "step.sendEvent dispatches three departmental requests." },
     { day: 10, name: "Priority", sources: ["functions/department.ts", "functions/commissioning.ts"], detail: "BUS has priority; a disposable urgent job competes against an already-submitted routine job." },
@@ -70,12 +70,14 @@ export function primitiveEvidence(
         5: verification.cancellation || !verification.started && (slept || cancelled && phase("reports-ready")) ? "observed"
             : phase("preparing") && !terminal ? "active" : commissioning(false),
         6: commissioning(verification.concurrency),
-        7: commissioning(verification.throttle),
+        7: verification.throttle ? "observed" : verification.throttlePending ? "active" : commissioning(false),
         8: commissioning(verification.debounce),
         9: reportEvidence ? "observed" : "pending",
         10: commissioning(verification.priority),
         11: batchReturned ? "observed" : reportEvidence && !terminal ? "active" : "pending",
         12: evaluated ? "observed" : "pending"
     };
-    return primitives.map(primitive => ({ ...primitive, evidence: evidence[primitive.day], observation: primitive.day === 2 && rejectedBranch ? `Candidate ${rejectedBranch.attempt} terminated without retry: ${rejectedBranch.message}` : verification.details[primitive.day] }));
+    return primitives.map(primitive => ({ ...primitive, evidence: evidence[primitive.day],
+        progress: primitive.day === 7 && verification.throttleReleased !== undefined ? `${verification.throttleReleased}/4 released` : undefined,
+        observation: primitive.day === 2 && rejectedBranch ? `Candidate ${rejectedBranch.attempt} terminated without retry: ${rejectedBranch.message}` : verification.details[primitive.day] }));
 }

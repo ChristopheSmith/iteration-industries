@@ -39,7 +39,7 @@ status channel:
 |---|---|---|
 | Sleep and cancel | CPU schedules another status reminder; RAM cancels the sleeping rehearsal using a session-matched event. | Inngest's terminal `inngest/function.cancelled` event confirms the rehearsal stopped. If it continues, the check fails. The main migration also uses durable sleeps. |
 | Concurrency | RAM occupies an exclusive desk while CPU's routine status request and BUS's urgent transport permit contend for the same session-keyed slot. | Three measured code execution intervals do not overlap. |
-| Throttling | Four CPU status pings enter a keyed queue with a 2-second period, limit 1 and burst 1. | The remaining two jobs are paced after the allowed initial capacity of two; four distinct starts and measured gaps are required. |
+| Throttling | Four CPU status pings enter a keyed queue in one batch with a 5-second period, limit 1 and burst 1. | Acknowledged batch and four matching distinct starts. Cumulative release times must be consistent with the two initial slots and later replenishment. The radio reports how long each ping waited. |
 | Debounce | CPU sends three distinct permit revision events. | Only pulse 3 is observed during a bounded quiet/observation window; the dispatch timestamps and execution timestamps must agree. |
 | Priority | The CPU routine request is submitted first while RAM holds the slot; BUS's urgent permit is submitted next with priority 120. | The urgent job actually executes ahead of the routine job, with both requests accepted before RAM releases the slot. |
 
@@ -58,8 +58,10 @@ not a hard-coded green badge or a timer that assumes success.
 
 Timing samples are application entry/exit wall-clock observations, not
 scheduler billing metrics or a formal proof of causality. Debounce is checked
-within an eight-second observation window. Throttle allows 500 ms of
-measurement variation, and the actual scheduler can vary under load. If
+within an eight-second observation window. Throttle allows 1 second of
+measurement variation, checks cumulative delays from the acknowledged batch
+and requires a visible spread of actual starts rather than exact adjacent gaps.
+Cloud workers can be delayed after throttling grants capacity. If
 required results are missing, overlap, arrive outside the measurement window,
 or have the wrong ordering, the relevant card is not marked observed.
 Open each card to see measured gaps/order and its source files; inspect

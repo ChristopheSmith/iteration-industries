@@ -30,7 +30,7 @@ beforeEach(() => send.mockClear());
 describe("Commissioning workflow contracts", () => {
     it("registers independent keyed scheduler constraints and the safety cancellation expression", () => {
         expect(capture(commissioningDebounce).config.debounce).toEqual({ key: "event.data.sessionId", period: "3s" });
-        expect(capture(commissioningThrottle).config.throttle).toEqual({ key: "event.data.sessionId", period: "2s", limit: 1, burst: 1 });
+        expect(capture(commissioningThrottle).config.throttle).toEqual({ key: "event.data.sessionId", period: "5s", limit: 1, burst: 1 });
         expect(capture(commissioningQueue).config).toMatchObject({
             concurrency: { key: "event.data.sessionId", limit: 1 },
             priority: { run: "event.data.job == 'urgent' ? 120 : 0" }
@@ -40,19 +40,35 @@ describe("Commissioning workflow contracts", () => {
             cancelOn: [{ event: "factory/commissioning.cancel", if: "async.data.sessionId == event.data.sessionId && event.data.mode == 'cancel'" }]
         });
     });
-    it("sends only six initial disposable events plus three distinct debounce pulses", async () => {
+    it("sends two initial jobs, one simultaneous batch of four throttle pings, and three distinct debounce pulses", async () => {
         const step = steps();
         await execute(commissionFactory, { data: { sessionId } }, step);
         const dispatched = step.sendEvent.mock.calls[0][1] as { id: string; name: string; data: Record<string, unknown> }[];
-        expect(dispatched).toHaveLength(6);
-        const pulses = send.mock.calls.map(([event]) => event) as typeof dispatched;
+        expect(dispatched).toHaveLength(2);
+        const throttle = send.mock.calls[0][0] as typeof dispatched;
+        expect(throttle).toHaveLength(4);
+        expect(throttle.map(e => e.data.job)).toEqual([1, 2, 3, 4]);
+        expect(throttle.every(e => e.name === "factory/commissioning.throttle")).toBe(true);
+        expect(new Set(throttle.map(e => e.data.submittedAt)).size).toBe(1);
+        const pulses = send.mock.calls.slice(1).map(([event]) => event) as typeof dispatched;
         expect(pulses).toHaveLength(3);
         expect(pulses.map(e => e.data.pulse)).toEqual([1, 2, 3]);
-        expect(new Set([...dispatched, ...pulses].map(e => e.id)).size).toBe(9);
-        expect([...dispatched, ...pulses].every(e => e.name.startsWith("factory/commissioning.") && e.data.sessionId === sessionId)).toBe(true);
+        expect(new Set([...dispatched, ...throttle, ...pulses].map(e => e.id)).size).toBe(9);
+        expect([...dispatched, ...throttle, ...pulses].every(e => e.name.startsWith("factory/commissioning.") && e.data.sessionId === sessionId)).toBe(true);
         expect(step.sleep).toHaveBeenCalledExactlyOnceWith("debounce-observation-window", "8s");
         expect(step.realtime.publish.mock.calls.map(([, , data]) => data.commissioning?.kind))
-            .toEqual(["started", "debounce-dispatched", "debounce-closed"]);
+            .toEqual(["started", "throttle-dispatched", "debounce-dispatched", "debounce-closed"]);
+        expect(step.realtime.publish.mock.calls[1][2].commissioning).toMatchObject({
+            submittedAt: throttle[0].data.submittedAt, acceptedAt: expect.any(Number), jobs: [1, 2, 3, 4]
+        });
+    });
+    it("links each actual throttle start to the dispatched batch", async () => {
+        const step = steps();
+        const submittedAt = Date.now() - 6000;
+        await execute(commissioningThrottle, { data: { sessionId, job: 3, submittedAt } }, step);
+        expect(step.realtime.publish.mock.calls[0][2].commissioning).toMatchObject({
+            kind: "throttle-start", submittedAt, job: 3, startedAt: expect.any(Number), runId: "sample-run"
+        });
     });
     it("a rehearsal requests its own cancellation after sleep, but cannot certify cancellation itself", async () => {
         const step = steps();

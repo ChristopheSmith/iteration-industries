@@ -31,7 +31,7 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
         pauseOnHidden: false,
         reconnect: !capability,
         autoCloseOnTerminal: false,
-        historyLimit: 40
+        historyLimit: 100 // Retain the complete bounded commissioning sample set.
     });
     const { connectionStatus, runStatus, messages, error } = useRealtime({
         channel,

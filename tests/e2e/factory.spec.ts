@@ -27,6 +27,11 @@ test("a visitor sees the real factory move and advance exactly one index", async
     for (const day of [2, 5, 6, 7, 8, 10]) {
         await expect(page.locator(`[data-day="${day}"]`)).toHaveAttribute("data-evidence", "observed", { timeout: 20_000 });
     }
+    await expect(page.locator('[data-day="7"] summary')).toContainText("OBSERVED · 4/4 released");
+    await page.locator('[data-day="7"] summary').click();
+    await expect(page.locator('[data-day="7"]')).toContainText("4 pings submitted together. 4/4 released.");
+    await expect(page.locator('[data-day="7"]')).toContainText("Observed delayed releases consistent with the 5s throttle.");
+    await page.locator('[data-day="7"] summary').click();
     await page.locator('[data-day="12"] summary').click();
     await expect(page.locator('[data-day="12"]')).toContainText("step.score records actual");
     await page.locator('[data-day="12"] summary').click();

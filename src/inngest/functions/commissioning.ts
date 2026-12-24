@@ -1,7 +1,7 @@
 import { inngest } from "../client";
 import { activityChannel, type FactoryActivity } from "../factory-progress";
 import type { DialogueLine } from "../../agents/personality";
-import type { CommissioningSample } from "../commissioning-evidence";
+import { THROTTLE_JOBS, THROTTLE_PERIOD_MS, type CommissioningSample } from "../commissioning-evidence";
 
 const sessionKey = "event.data.sessionId";
 const safetyId = "iteration-industries-commissioning-safety";
@@ -30,9 +30,19 @@ export const commissionFactory = inngest.createFunction({
         "CPU demands four status checks, three permit revisions and a reminder. Control starts a bounded queue exercise."));
     await step.sendEvent("launch-isolated-exercises", [
         probeEvent(sessionId, "queue", "blocker", { job: "blocker" }),
-        ...[1, 2, 3, 4].map(job => probeEvent(sessionId, "throttle", String(job), { job })),
         probeEvent(sessionId, "safety", "cancel", { mode: "cancel" })
     ]);
+    // Submit the entire burst through one native send; keep its measured
+    // timestamp inside the same durable operation as the actual send.
+    const throttleDispatch = await step.run("send-throttle-burst", async () => {
+        const submittedAt = Date.now();
+        const jobs = [...THROTTLE_JOBS];
+        await inngest.send(jobs.map(job => probeEvent(sessionId, "throttle", String(job), { job, submittedAt })));
+        return { submittedAt, acceptedAt: Date.now(), jobs };
+    });
+    await step.realtime.publish("throttle-burst-dispatched", channel,
+        activity("throttle-dispatched", { kind: "throttle-dispatched", ...throttleDispatch },
+            "CPU sent four status pings at once. Control is metering releases through Inngest's five-second throttle.", "CONTROL"));
     // Send distinct event IDs so event deduplication cannot explain the result.
     // Keep the burst inside one measured durable step.
     const acceptedAt = await step.run("send-debounce-burst", async () => {
@@ -69,14 +79,15 @@ export const commissioningDebounce = inngest.createFunction({
 export const commissioningThrottle = inngest.createFunction({
     id: "commissioning-throttle",
     triggers: { event: "factory/commissioning.throttle" },
-    throttle: { key: sessionKey, limit: 1, period: "2s", burst: 1 },
+    throttle: { key: sessionKey, limit: 1, period: `${THROTTLE_PERIOD_MS / 1000}s`, burst: 1 },
     retries: 0
 }, async ({ event, step, runId }) => {
     const startedAt = await step.run("record-meter-start", () => Date.now());
     const job = event.data.job as number;
+    const submittedAt = event.data.submittedAt as number;
     await step.realtime.publish("meter-started", activityChannel({ sessionId: event.data.sessionId }).activity,
-        activity(`throttle-${runId}`, { kind: "throttle-start", startedAt, job, runId },
-            `Status ping ${job}: Is it ready yet? The rate limiter finally let me through.`, "CPU"));
+        activity(`throttle-${runId}`, { kind: "throttle-start", startedAt, submittedAt, job, runId },
+            `Status ping ${job}: Is it ready yet? The throttle released me ${Math.max(0, (startedAt - submittedAt) / 1000).toFixed(1)}s after submission.`, "CPU"));
 });
 
 export const commissioningQueue = inngest.createFunction({

@@ -12,10 +12,11 @@ const successful: CommissioningSample[] = [
     { kind: "queue-window", job: "blocker", startedAt: 1000, endedAt: 5500, routineAcceptedAt: 1100, urgentAcceptedAt: 1400, runId: "blocker" },
     { kind: "queue-window", job: "routine", startedAt: 5900, endedAt: 6100, runId: "routine" },
     { kind: "queue-window", job: "urgent", startedAt: 5600, endedAt: 5750, runId: "urgent" },
-    { kind: "throttle-start", job: 1, startedAt: 1000, runId: "t1" },
-    { kind: "throttle-start", job: 2, startedAt: 3000, runId: "t2" },
-    { kind: "throttle-start", job: 3, startedAt: 5000, runId: "t3" },
-    { kind: "throttle-start", job: 4, startedAt: 7000, runId: "t4" },
+    { kind: "throttle-dispatched", submittedAt: 1000, acceptedAt: 1100, jobs: [1, 2, 3, 4] },
+    { kind: "throttle-start", job: 1, submittedAt: 1000, startedAt: 1200, runId: "t1" },
+    { kind: "throttle-start", job: 2, submittedAt: 1000, startedAt: 1400, runId: "t2" },
+    { kind: "throttle-start", job: 3, submittedAt: 1000, startedAt: 6100, runId: "t3" },
+    { kind: "throttle-start", job: 4, submittedAt: 1000, startedAt: 11100, runId: "t4" },
     { kind: "cancelled", runId: "cancel-rehearsal" }
 ];
 
@@ -53,9 +54,33 @@ describe("Measured commissioning evidence", () => {
         expect(evaluateCommissioning(samples).throttle).toBe(false);
     });
     it("accepts two initial starts followed by two paced starts", () => {
-        const starts = [1000, 1100, 3000, 5000];
+        const starts = [1000, 1100, 6000, 11000];
         const samples = successful.map(s => s.kind === "throttle-start" ? { ...s, startedAt: starts[s.job - 1] } : s);
         expect(evaluateCommissioning(samples).throttle).toBe(true);
+    });
+    it("accepts cumulative pacing despite a compressed adjacent cloud start gap", () => {
+        const starts = [1100, 1500, 10800, 11200];
+        const samples = successful.map(s => s.kind === "throttle-start" ? { ...s, startedAt: starts[s.job - 1] } : s);
+        expect(evaluateCommissioning(samples).throttle).toBe(true);
+    });
+    it("requires an acknowledged burst and matching submission timestamps", () => {
+        expect(evaluateCommissioning(successful.filter(s => s.kind !== "throttle-dispatched")).throttle).toBe(false);
+        const samples = successful.map(s => s.kind === "throttle-start" && s.job === 4 ? { ...s, submittedAt: 1200 } : s);
+        expect(evaluateCommissioning(samples).throttle).toBe(false);
+    });
+    it("does not mistake four delayed but simultaneous starts for paced releases", () => {
+        const samples = successful.map(s => s.kind === "throttle-start" ? { ...s, startedAt: 11000 + s.job } : s);
+        expect(evaluateCommissioning(samples).throttle).toBe(false);
+    });
+    it("does not use a leftover or duplicated run to fill the expected jobs", () => {
+        const samples = successful.map(s => s.kind === "throttle-start" && s.job === 4 ? { ...s, job: 5 } : s);
+        expect(evaluateCommissioning(samples).throttle).toBe(false);
+    });
+    it("keeps throttle in progress independently of the debounce observation window", () => {
+        const samples = successful.filter(s => s.kind !== "throttle-start" || s.job <= 2);
+        expect(evaluateCommissioning(samples)).toMatchObject({ closed: true, throttle: false, throttlePending: true });
+        const entries: FactoryActivity[] = samples.map((commissioning, i) => ({ id: String(i), stage: "commissioning", commissioning, lines: [] }));
+        expect(primitiveEvidence(entries, [], false, true, false).find(p => p.day === 7)).toMatchObject({ evidence: "active", progress: "2/4 released" });
     });
     it("requires the debounce observation window to finish", () => {
         expect(evaluateCommissioning(successful.filter(s => s.kind !== "debounce-closed")).debounce).toBe(false);

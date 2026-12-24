@@ -15,7 +15,7 @@ This table describes the actual implemented call sites, not a wish list.
 | 4 | Wait for event | [migration.ts](../src/inngest/functions/migration.ts): await-authorization | Human authorization must match the session; two-minute timeout. |
 | 5 | Sleep and cancel | [migration.ts](../src/inngest/functions/migration.ts): prepare-machinery, install-ID, cancelOn | Show physical preparation/installation; let the visitor stop active migration. Commissioning also cancels a sleeping CPU reminder. |
 | 6 | Concurrency keys | [department.ts](../src/inngest/functions/department.ts): concurrency limit 1 keyed to session | Serialize department work; RAM holds a shared commissioning desk while two jobs contend. |
-| 7 | Throttling | [department.ts](../src/inngest/functions/department.ts): throttle limit 1 per second | Restrict department throughput; commission four CPU status pings with a measured 2s period. |
+| 7 | Throttling | [department.ts](../src/inngest/functions/department.ts), [commissioning.ts](../src/inngest/functions/commissioning.ts): keyed throttle | Restrict department throughput; submit four CPU pings in one batch and observe actual delayed releases with a 5s period. |
 | 8 | Debounce | [start.ts](../src/inngest/functions/start.ts): debounce keyed to session, 2 seconds | Coalesce start triggers and, during commissioning, three distinct CPU permit revisions. |
 | 9 | Fan-out | [start.ts](../src/inngest/functions/start.ts): request-department-reports | Dispatch one event for each of the three departments. |
 | 10 | Priority | [department.ts](../src/inngest/functions/department.ts): BUS priority expression | Prioritize transport instructions; BUS actually competes with an earlier CPU status request in commissioning. |
