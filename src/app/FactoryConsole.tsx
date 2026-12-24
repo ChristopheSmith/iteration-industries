@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRealtime, type ClientSubscriptionToken } from "inngest/react";
 import { activityChannel, factoryChannel } from "../inngest/factory-progress";
 import FactoryFloor from "./FactoryFloor";
+import FactoryControl from "./FactoryControl";
 import { RadioRoom, WorkflowInspector, IndexReveal } from "./FactoryActivity";
 import { deriveActivity } from "./factory-activity-view";
 import { deriveFactoryView } from "./factory-view-state";
@@ -140,6 +141,8 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
                 </section>
                 <RadioRoom activity={activity} latest={latest} started={started} terminal={terminal} connected={radioConnected} />
             </div>
+            <FactoryControl entries={activity.entries} history={history} state={state} waiting={waiting}
+                settled={settled} terminal={terminal} connected={connected && radioConnected} />
             {hasRevealed && <div ref={revealRef}><IndexReveal state={state}
                 running={!terminal} halted={terminal && !complete}
                 canContinue={canContinue} pending={pending || !connected}

@@ -2,7 +2,8 @@
 
 This feature extends the single-migration MVP; it preserves the factory engine,
 deployment configuration and scoring. The final goal is intentionally not
-displayed before successful completion. The [iterator finale](iterator.md)
+displayed before successful completion. The [live operations control diagram](operations-control.md)
+renders the existing telemetry as an industrial office below the assembly floor and radio. The [iterator finale](iterator.md)
 adds a separately authorized, bounded continuation and varied valid routes.
 
 ## Roles and their voices

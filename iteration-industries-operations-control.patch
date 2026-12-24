@@ -1,0 +1,794 @@
+diff --git a/docs/factory-experience.md b/docs/factory-experience.md
+index f09b59c..96ed13e 100644
+--- a/docs/factory-experience.md
++++ b/docs/factory-experience.md
+@@ -2,7 +2,8 @@
+ 
+ This feature extends the single-migration MVP; it preserves the factory engine,
+ deployment configuration and scoring. The final goal is intentionally not
+-displayed before successful completion. The [iterator finale](iterator.md)
++displayed before successful completion. The [live operations control diagram](operations-control.md)
++renders the existing telemetry as an industrial office below the assembly floor and radio. The [iterator finale](iterator.md)
+ adds a separately authorized, bounded continuation and varied valid routes.
+ 
+ ## Roles and their voices
+diff --git a/docs/operations-control.md b/docs/operations-control.md
+new file mode 100644
+index 0000000..667d034
+--- /dev/null
++++ b/docs/operations-control.md
+@@ -0,0 +1,50 @@
++# Live operations control
++
++The assembly floor and departmental radio are unchanged. The standalone
++**Operations control / Inngest** window immediately beneath them makes the
++workflow part of the storytelling, before the existing iterator reveal and
++technical inspector. It is read-only and does not start new jobs.
++
++## Sources and meaning
++
++`src/app/FactoryControl.tsx` renders the diagram. The pure
++`src/app/factory-control-view.ts` derives each station from the existing
++session-scoped activity and authoritative state history. The original
++`primitiveEvidence` inspector remains the source of the detailed 12-day
++technical checks. The scheduler test bench consumes the same measured samples
++and calls the same `evaluateCommissioning` verifier.
++
++| View | Inngest feature | Observation |
++| --- | --- | --- |
++| Work orders | Fan-out | Real dispatch, thinking, and report events |
++| Collection tray | Batching | Received reports and verified dossier, not a timer |
++| Director's desk | Invoke, evals, fail fast | Planning and scored candidates; selected and non-retriable failures confirmed in status |
++| Authorization gate | Wait for event | Locked until the workflow publishes authorization/preparing; closed on denial or cancellation |
++| Installation ledger | Durable steps, sleep | Actual module locations and confirmed reconstruction |
++| CPU message conveyor | Throttle | Acknowledged burst and each actual released ping |
++| Permit revisions | Debounce | Accepted revisions and executed revision; coalescing only when verified |
++| Shared workstation | Concurrency, priority | Actual measured work windows sorted by start time; priority only when verified |
++| Emergency interlock | Sleep, cancel | Real terminal cancellation evidence, not a pretend press |
++
++The department couriers and the meeting room are schematic characters. Their movement follows actual department and plan events; the highlighted speaker and speech bubbles reuse received fictional agent dialogue.
++The one-shot CSS animations are deliberately slower (about one second) than
++instant UI changes: papers travel, stamps arrive, and a gate lifts. Animation
++is cosmetic and respects reduced-motion settings. No animation or timer produces
++a result, claims workflow progress, changes the order of messages, emits events,
++spends resources, or alters the underlying workflow. Connection loss is labelled.
++
++Commissioning is disposable, not a real migration. Its exercises can proceed
++alongside the main control line and remain visible across the optional
++continuation. Later migrations refresh their local dossier instead of claiming
++to run a new fan-out or batch. The visual control line uses the current
++migration's plot and candidates, then retains its final delivery ledger until
++the next plot starts.
++
++## Verification
++
++`tests/website/factory-control.test.tsx` covers gate state, independent report
++arrival, actual plan selection, cancellation, cycle isolation, telemetry arriving
++out of order, and valid versus incomplete scheduler measurements.
++`tests/e2e/factory.spec.ts` checks the diagram against the actual local Inngest
++run, including all four scheduler stations, the five bounded relocations, denial,
++and the narrow-screen layout.
+diff --git a/src/app/FactoryConsole.tsx b/src/app/FactoryConsole.tsx
+index 12d2171..0fc9a24 100644
+--- a/src/app/FactoryConsole.tsx
++++ b/src/app/FactoryConsole.tsx
+@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+ import { useRealtime, type ClientSubscriptionToken } from "inngest/react";
+ import { activityChannel, factoryChannel } from "../inngest/factory-progress";
+ import FactoryFloor from "./FactoryFloor";
++import FactoryControl from "./FactoryControl";
+ import { RadioRoom, WorkflowInspector, IndexReveal } from "./FactoryActivity";
+ import { deriveActivity } from "./factory-activity-view";
+ import { deriveFactoryView } from "./factory-view-state";
+@@ -140,6 +141,8 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
+                 </section>
+                 <RadioRoom activity={activity} latest={latest} started={started} terminal={terminal} connected={radioConnected} />
+             </div>
++            <FactoryControl entries={activity.entries} history={history} state={state} waiting={waiting}
++                settled={settled} terminal={terminal} connected={connected && radioConnected} />
+             {hasRevealed && <div ref={revealRef}><IndexReveal state={state}
+                 running={!terminal} halted={terminal && !complete}
+                 canContinue={canContinue} pending={pending || !connected}
+diff --git a/src/app/FactoryControl.tsx b/src/app/FactoryControl.tsx
+new file mode 100644
+index 0000000..4a839c8
+--- /dev/null
++++ b/src/app/FactoryControl.tsx
+@@ -0,0 +1,181 @@
++import type { ReactNode } from "react";
++import type { DialogueLine } from "../agents/personality";
++import { deriveControlLine, deriveSchedulerBench, type ControlInput } from "./factory-control-view";
++import styles from "./factory.module.css";
++
++function Station({ name, primitive, children, state, controls }: {
++    name: string; primitive: string; children: ReactNode; state?: string; controls: string;
++}) {
++    return (
++        <div className={styles.controlStation} data-control={controls} data-state={state ?? "idle"}>
++            <div className={styles.stationHead}><h3>{name}</h3><span>{primitive}</span></div>
++            {children}
++        </div>
++    );
++}
++
++// Each actual event gets one physical-looking transit animation. Nothing in
++// this component schedules work, changes a status or advances the real factory.
++function Relay({ stamp, eventKey }: { stamp: string; eventKey?: string }) {
++    return <div className={styles.relay} aria-hidden="true">
++        <div className={styles.relayTrack}>
++            {eventKey && <span key={eventKey} className={styles.relayPacket}/>}
++        </div>
++        <small>{stamp}</small>
++    </div>;
++}
++function Speech({ line }: { line?: DialogueLine }) {
++    if (!line) return null;
++    return <div className={styles.controlSpeech} data-role={line.speaker}>
++        <b>{line.speaker === "DIRECTOR" ? "DIR" : line.speaker}</b><span title={line.text}>“{line.text}”</span>
++    </div>;
++}
++
++function MeetingRoom({ convened, speaker }: { convened: boolean; speaker?: DialogueLine["speaker"] }) {
++    const seats = ["DIRECTOR", "CPU", "RAM", "BUS"] as const;
++    return <div className={styles.meetingRoom} data-convened={convened} aria-hidden="true">
++        <div className={styles.meetingDesk}><span className={styles.paperIcon}/><span className={styles.paperIcon}/></div>
++        {seats.map(role => <div key={role} className={styles.meetingSeat} data-role={role} data-speaking={speaker === role && convened}>
++            <span className={styles.clerkIcon}><i/></span>
++            <small>{role === "DIRECTOR" ? "DIR" : role}</small>
++        </div>)}
++    </div>;
++}
++
++const reportLabels = {
++    idle: "STANDBY", requested: "REQUESTED", working: "WORKING", received: "FILED", "not-ready": "NOT READY"
++} as const;
++const candidateLabels = {
++    idle: "STANDBY", evaluating: "IN REVIEW", validated: "VALIDATED", rejected: "REJECTED",
++    "failed-fast": "FAIL FAST", selected: "SELECTED"
++} as const;
++const gateLabels = {
++    locked: "LOCKED", waiting: "AWAITING PERMIT", open: "PERMIT GRANTED", complete: "RELOCATION COMPLETE", halted: "OPERATIONS HALTED"
++} as const;
++const pingLabels = { idle: "—", queued: "QUEUED", released: "RELEASED", observed: "START SEEN" } as const;
++const pulseLabels = { idle: "—", submitted: "SUBMITTED", executed: "PROCESSED", coalesced: "COALESCED", unconfirmed: "UNCONFIRMED" } as const;
++const queueLabels = { blocker: "RAM audit", urgent: "BUS urgent", routine: "CPU routine" } as const;
++
++export default function FactoryControl(props: ControlInput & { connected: boolean }) {
++    const control = deriveControlLine(props);
++    const bench = deriveSchedulerBench(props.entries);
++    const { verification } = bench;
++    const gate = control.gate;
++    return (
++        <section className={`${styles.panel} ${styles.controlPanel}`} aria-label="Live workflow diagram">
++            <div className={styles.panelTitle}>
++                <h2>Operations control <span className={styles.controlMark}>/ Inngest</span></h2>
++                <span className={styles.controlConnection} data-live={props.connected}>{props.connected ? "● RECEIVING WORKFLOW TELEMETRY" : "○ TELEMETRY LIMITED"}</span>
++            </div>
++            <div className={styles.controlBody}>
++                <div className={styles.controlSubhead}>
++                    <h3>Migration control line</h3>
++                    <span>Plot {String(control.source).padStart(6, "0")} → {String(control.source + 1).padStart(6, "0")}</span>
++                </div>
++                <div className={styles.controlLine} key={control.source} aria-label="Department requests, batch collection, evaluations, authorization and transfer">
++                    <Station name="Work orders" controls="dispatch" primitive={control.source === 0 ? "Fan-out" : "Dossier refresh"}
++                        state={control.dispatched ? "observed" : "idle"}>
++                        <div className={styles.controlTickets}>
++                            {control.reports.map(({ role, status }) => (
++                                <div key={role} data-role={role} data-work-order={role} data-state={status} className={styles.controlTicket}>
++                                    <span className={styles.clerkIcon} aria-hidden="true"><i/></span><b>{role}</b><small>{reportLabels[status]}</small>
++                                    <div className={styles.clerkRoute} aria-hidden="true"><span className={styles.courier}><i/></span><span className={styles.routeMailbox}/></div>
++                                </div>
++                            ))}
++                        </div>
++                        <Relay stamp={control.dispatched ? control.source === 0 ? "WORK ORDERS ROUTED" : "DOSSIER REFRESHED" : "DISPATCH CHUTE"} eventKey={control.dispatched ? "dispatched" : undefined}/>
++                        <Speech line={control.clerkQuote}/>
++                        <p className={styles.controlNote}>{control.source === 0 ? "One order branches to three departments." : "Successor reviews its inherited dossier."}</p>
++                    </Station>
++                    <Station name="Collection tray" controls="batch" primitive={control.source === 0 ? "Batching" : "Dossier"}
++                        state={control.batchFailed ? "rejected" : control.batchReady ? "observed" : control.reportCount ? "working" : "idle"}>
++                        <div className={styles.documentTray} aria-label={`${control.reportCount} departmental documents received`}>
++                            {control.reports.map(({ role, report }) => <div key={role} data-tray-role={role} data-filled={Boolean(report)}><span>{role}</span></div>)}
++                        </div>
++                        <strong className={styles.stationMetric} data-batch-count={control.reportCount}>{control.reportCount}/3</strong>
++                        <Relay stamp={control.batchReady ? "DOSSIER FORWARDED" : "DOCUMENT INTAKE"} eventKey={control.batchReady ? "forwarded" : control.reportCount ? `filed-${control.reportCount}` : undefined}/>
++                        <p className={styles.controlNote}>{control.batchFailed ? "Dossier rejected" : control.batchReady ? "Dossier verified and forwarded" : "Hold for every department"}</p>
++                    </Station>
++                    <Station name="Director's desk" controls="evaluation" primitive="Invoke · Score · Fail fast"
++                        state={control.candidates.some(item => item.status === "selected") ? "observed" : control.candidates.some(item => item.status !== "idle") ? "working" : "idle"}>
++                        <div className={styles.candidateRack}>
++                            {control.candidates.map(candidate => (
++                                <div key={candidate.attempt} className={styles.blueprint} data-candidate={candidate.attempt} data-state={candidate.status}
++                                    title={candidate.reason ?? candidate.proposal}>
++                                    <span>PLAN {candidate.attempt}</span><b>{candidateLabels[candidate.status]}</b>
++                                    {candidate.proposal && <small>{candidate.proposal}</small>}
++                                </div>
++                            ))}
++                        </div>
++                        <MeetingRoom convened={control.candidates.some(candidate => candidate.status !== "idle")} speaker={control.meetingQuote?.speaker}/>
++                        <Relay stamp={control.candidates.some(candidate => candidate.status === "selected") ? "PLAN SIGNED" : "REVIEW DESK"}
++                            eventKey={control.candidates.some(candidate => candidate.status !== "idle") ? control.candidates.map(candidate => candidate.status).join("/") : undefined}/>
++                        <Speech line={control.meetingQuote}/>
++                    </Station>
++                    <Station name="Authorization gate" controls="gate" primitive="Wait for event"
++                        state={gate}>
++                        <div className={styles.physicalGate} data-open={gate === "open" || gate === "complete"} aria-hidden="true">
++                            <span className={styles.gatePillar}/><span className={styles.gateBarrier}/><span className={styles.gatePillar}/>
++                            <i className={styles.gateLight}/>
++                        </div>
++                        <strong className={styles.gateLabel}>{gateLabels[gate]}</strong>
++                        <Relay stamp={gate === "open" || gate === "complete" ? "PERMIT ON FILE" : gate === "waiting" ? "PERMIT REQUEST" : "PERMIT SLOT"}
++                            eventKey={gate === "waiting" || gate === "open" || gate === "complete" ? gate : undefined}/>
++                        <p className={styles.controlNote}>{gate === "waiting" ? "Only your authorization unlocks the conveyor." : gate === "open" && control.source > 0 ? "Continuation permit on file." : gate === "locked" ? "No movement before approval." : gate === "halted" ? "Gate secured." : "Authorized relocation."}</p>
++                    </Station>
++                    <Station name="Installation ledger" controls="ledger" primitive="Durable steps · Sleep"
++                        state={props.settled ? "observed" : control.moving ? "working" : gate === "halted" ? "halted" : "idle"}>
++                        <div className={styles.controlLedger}>
++                            {control.transfers.map(({ role, delivered }) => <div key={role} data-ledger-role={role} data-delivered={delivered}><span aria-hidden="true">{delivered ? "✓" : "□"}</span><b>{role}</b><small>{delivered ? "DELIVERED" : "AT SOURCE"}</small></div>)}
++                        </div>
++                        <Relay stamp={props.settled ? "LEDGER SIGNED" : "DELIVERY RECEIPTS"} eventKey={props.settled ? "reconstructed" : control.transfers.some(item => item.delivered) ? control.transfers.filter(item => item.delivered).map(item => item.role).join("-") : undefined}/>
++                        <p className={styles.controlNote}>{props.settled ? "Reconstruction confirmed." : control.moving ? "Transfer and installation pauses." : gate === "halted" ? "Ledger frozen at last location." : "Conveyor awaits permit."}</p>
++                    </Station>
++                </div>
++                <div className={styles.controlSubhead}>
++                    <h3>Scheduler test bench</h3>
++                    <span>Disposable commissioning jobs · separate from migration</span>
++                </div>
++                <div className={styles.schedulerBench} aria-label="Measured commissioning exercises">
++                    <Station name="CPU message conveyor" controls="throttle" primitive="Throttle"
++                        state={verification.throttle ? "observed" : verification.throttlePending ? "working" : bench.submitted ? "unconfirmed" : bench.pings.some(ping => ping.status !== "idle") ? "working" : "idle"}>
++                        <div className={styles.pingBelt}>
++                            {bench.pings.map(ping => <div key={ping.job} className={styles.pingParcel} data-ping={ping.job} data-state={ping.status}>
++                                <span className={styles.paperIcon} aria-hidden="true"/><b>#{ping.job}</b><small>{pingLabels[ping.status]}</small>
++                                {ping.elapsed !== undefined && <small>{ping.elapsed.toFixed(1)}s</small>}
++                            </div>)}
++                        </div>
++                        <p className={styles.controlNote}>{verification.throttleReleased !== undefined ? `${verification.throttleReleased}/4 pings released` : "Four pings, one metered channel"}{verification.throttle ? " · timing verified" : ""}</p>
++                    </Station>
++                    <Station name="Permit revisions" controls="debounce" primitive="Debounce"
++                        state={verification.debounce ? "observed" : verification.closed ? "unconfirmed" : bench.pulses.some(p => p.status !== "idle") ? "working" : "idle"}>
++                        <div className={styles.revisionRack}>
++                            {bench.pulses.map(pulse => <div key={pulse.pulse} data-revision={pulse.pulse} data-state={pulse.status}><b>V{pulse.pulse}</b><small>{pulseLabels[pulse.status]}</small></div>)}
++                        </div>
++                        <p className={styles.controlNote}>{verification.debounce ? "Only the final revision ran." : verification.closed ? "Final-pulse evidence not confirmed." : "Permit waits for CPU to stop revising."}</p>
++                    </Station>
++                    <Station name="Shared workstation" controls="queue" primitive="Concurrency · Priority"
++                        state={verification.concurrency && verification.priority ? "observed" : bench.windows.length >= 3 ? "unconfirmed" : bench.windows.length ? "working" : "idle"}>
++                        <div className={styles.queueTrack} aria-label="Recorded execution order">
++                            {[0, 1, 2].map(i => {
++                                const window = bench.windows[i];
++                                return <div key={i} data-queue-position={i + 1} data-queue-job={window?.job ?? "unobserved"}>
++                                    <span>{i + 1}</span><b>{window ? queueLabels[window.job] : "Awaiting job"}</b><small>{window ? `${((window.endedAt - window.startedAt) / 1000).toFixed(2)}s` : "—"}</small>
++                                </div>;
++                            })}
++                        </div>
++                        <p className={styles.controlNote}>{verification.concurrency ? "One slot at a time." : bench.windows.length >= 3 ? "Exclusive work not confirmed." : "Awaiting measured work windows."} {verification.priority ? "CPU queued first; BUS overtook it." : ""}</p>
++                    </Station>
++                    <Station name="Emergency interlock" controls="cancellation" primitive="Sleep · Cancel"
++                        state={verification.cancellation ? "observed" : bench.cancelMissed ? "unconfirmed" : verification.started ? "working" : "idle"}>
++                        <div className={styles.interlock} data-confirmed={verification.cancellation}>
++                            <div className={styles.interlockButton} aria-hidden="true"><span/></div>
++                            <div><b>{verification.cancellation ? "REMINDER CUT" : bench.cancelMissed ? "NOT CONFIRMED" : verification.started ? "REHEARSAL" : "STANDBY"}</b><small>{verification.cancellation ? "Cancellation confirmed" : "Disposable reminder · no module movement"}</small></div>
++                        </div>
++                        <p className={styles.controlNote}>RAM's emergency solution to CPU's reminder.</p>
++                    </Station>
++                </div>
++            </div>
++        </section>
++    );
++}
+diff --git a/src/app/factory-control-view.ts b/src/app/factory-control-view.ts
+new file mode 100644
+index 0000000..650a67a
+--- /dev/null
++++ b/src/app/factory-control-view.ts
+@@ -0,0 +1,93 @@
++import { evaluateCommissioning, THROTTLE_JOBS, type CommissioningSample } from "../inngest/commissioning-evidence";
++import type { FactoryActivity, FactoryProgress } from "../inngest/factory-progress";
++import type { FactoryState } from "../factory";
++import { departments } from "./factory-activity-view";
++
++export type ControlInput = {
++    entries: readonly FactoryActivity[];
++    history: readonly FactoryProgress[];
++    state: FactoryState;
++    waiting: boolean;
++    settled: boolean;
++    terminal: boolean;
++};
++
++// These are observed checkpoints, not a second workflow. No UI state is
++// allowed to advance the real factory or declare a scheduler rule verified.
++export function deriveControlLine({ entries, history, state, waiting, settled, terminal }: ControlInput) {
++    const source = Math.max(0, state.index - (settled ? 1 : 0));
++    const cycleEntries = entries.filter(entry => (entry.index ?? 0) === source);
++    const cycleHistory = history.filter(entry => entry.state.index === source);
++    const latest = history.at(-1);
++    const freshDossier = cycleHistory.findLast(entry => entry.reports !== undefined);
++    const dispatched = source === 0
++        ? cycleEntries.some(entry => ["dispatch", "thinking", "report", "dossier"].includes(entry.stage)) || Boolean(freshDossier)
++        : Boolean(freshDossier);
++    const reports = departments.map(role => {
++        const report = freshDossier ? freshDossier.reports?.find(item => item.role === role) :
++            source === 0 ? cycleEntries.findLast(entry => entry.stage === "report" && entry.report?.role === role)?.report : undefined;
++        const working = source === 0 && cycleEntries.some(entry => entry.stage === "thinking" && entry.id === `thinking-${role}`);
++        const status: "idle" | "requested" | "working" | "received" | "not-ready" = report ? report.ready ? "received" : "not-ready" : working ? "working" : dispatched ? "requested" : "idle";
++        return { role, status, report };
++    });
++    const batchReady = cycleHistory.some(entry => entry.phase === "reports-ready") ||
++        (source === 0 && cycleEntries.some(entry => entry.id === "dossier" && entry.stage === "dossier"));
++    const reportCount = reports.filter(item => item.report).length;
++    const batchFailed = cycleHistory.some(entry => entry.phase === "failed" && entry.reports !== undefined);
++
++    // A scored candidate is not necessarily the winner. Only an authoritative
++    // acceptance snapshot identifies the selected plan, and a rejection
++    // marked failedFast confirms a non-retriable branch failure.
++    const selected = cycleHistory.findLast(entry => entry.plan && entry.attempt &&
++        (entry.phase === "waiting-approval" || entry.phase === "preparing"));
++    const attempts = [1, 2, ...(cycleEntries.some(entry => entry.attempt === 3) ||
++        cycleHistory.some(entry => entry.attempt === 3) ? [3] : [])];
++    const candidates = attempts.map(attempt => {
++        const evaluation = cycleEntries.findLast(entry => entry.stage === "evaluation" && entry.attempt === attempt);
++        const planning = cycleEntries.some(entry => entry.stage === "planning" && entry.attempt === attempt);
++        const rejection = cycleHistory.findLast(entry => entry.phase === "plan-rejected" && entry.attempt === attempt);
++        const winner = selected?.attempt === attempt;
++        const status: "idle" | "evaluating" | "validated" | "rejected" | "failed-fast" | "selected" = rejection?.failedFast ? "failed-fast" : rejection || evaluation?.valid === false ? "rejected"
++            : winner ? "selected" : evaluation?.valid === true ? "validated" : planning ? "evaluating" : "idle";
++        const proposal = winner ? selected?.plan?.route.join(" → ") : evaluation?.lines[0]?.text;
++        return { attempt, status, proposal, reason: rejection?.message };
++    });
++
++    const gate: "locked" | "waiting" | "open" | "complete" | "halted" = terminal && !settled ? "halted" : settled ? "complete" : waiting ? "waiting"
++        : latest?.phase === "preparing" || latest?.phase === "transferred" ? "open" : "locked";
++    const transfers = departments.map(role => ({
++        role, delivered: state.modules.some(module => module.id === role && module.location === source + 1)
++    }));
++    const moving = gate === "open";
++    const meeting = cycleEntries.findLast(entry => ["planning", "evaluation", "selection"].includes(entry.stage));
++    const meetingQuote = meeting?.lines.findLast(line => line.speaker !== "CONTROL") ?? meeting?.lines.at(-1);
++    const latestReport = cycleEntries.findLast(entry => entry.stage === "report" || entry.stage === "thinking" || entry.stage === "dossier");
++    const clerkQuote = latestReport?.lines.at(-1);
++    return { source, dispatched, reports, reportCount, batchReady, batchFailed, candidates, gate, transfers, moving, meetingQuote, clerkQuote };
++}
++
++export function deriveSchedulerBench(entries: readonly FactoryActivity[]) {
++    const samples = entries.flatMap(entry => entry.commissioning ? [entry.commissioning] : []);
++    const verification = evaluateCommissioning(samples);
++    const dispatch = samples.find(sample => sample.kind === "throttle-dispatched");
++    const pings = THROTTLE_JOBS.map(job => {
++        const run = samples.find((sample): sample is Extract<CommissioningSample, { kind: "throttle-start" }> => sample.kind === "throttle-start" && sample.job === job &&
++            (!dispatch || sample.submittedAt === dispatch.submittedAt));
++        const submitted = Boolean(dispatch?.jobs.includes(job));
++        const status: "idle" | "queued" | "released" | "observed" = run ? submitted ? "released" : "observed" : submitted ? "queued" : "idle";
++        return { job, status,
++            elapsed: run ? Math.max(0, run.startedAt - run.submittedAt) / 1000 : undefined };
++    });
++    const revisions = samples.find(sample => sample.kind === "debounce-dispatched");
++    const pulses = [1, 2, 3].map(pulse => {
++        const run = samples.find(sample => sample.kind === "debounce-run" && sample.pulse === pulse);
++        const sent = revisions?.acceptedAt[pulse - 1] !== undefined;
++        const status: "idle" | "submitted" | "executed" | "coalesced" | "unconfirmed" = run ? "executed" : verification.debounce ? "coalesced"
++            : sent ? verification.closed ? "unconfirmed" : "submitted" : "idle";
++        return { pulse, status };
++    });
++    const windows = samples.filter((sample): sample is Extract<CommissioningSample, { kind: "queue-window" }> =>
++        sample.kind === "queue-window").sort((a, b) => a.startedAt - b.startedAt);
++    const cancelMissed = samples.some(sample => sample.kind === "cancel-missed");
++    return { verification, pings, pulses, windows, cancelMissed, submitted: Boolean(dispatch) };
++}
+diff --git a/src/app/factory.module.css b/src/app/factory.module.css
+index a5a215e..4ab6f0c 100644
+--- a/src/app/factory.module.css
++++ b/src/app/factory.module.css
+@@ -229,3 +229,189 @@
+ .miniFactory i[data-role="CPU"] { background: #dec487; }
+ .miniFactory i[data-role="RAM"] { background: #91c2ae; }
+ .miniFactory i[data-role="BUS"] { background: #c5aa8d; }
++
++/* The control line is a read-only view of actual workflow checkpoints.
++   It is separate from the authoritative assembly floor and the full inspector. */
++.controlPanel { margin-bottom: 16px; }
++.controlMark { color: var(--accent); font: 500 11px/1.4 ui-monospace, monospace; }
++.controlConnection[data-live="true"] { color: #9ce1ab; }
++.controlBody { padding: 15px; background: linear-gradient(160deg,#1b3029,#12241f); }
++.controlSubhead { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; margin:0 0 10px; }
++.controlSubhead h3 { margin:0; font:700 13px/1.4 system-ui,sans-serif; color:var(--ink); }
++.controlSubhead > span { color:var(--muted); font-size:10px; }
++.controlLine { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.84fr) minmax(0,1.35fr) minmax(0,1.05fr) minmax(0,1.05fr); gap:16px; margin-bottom:22px; }
++.controlStation { position:relative; min-width:0; border:1px solid #52685a; background:#14251f; padding:11px; border-radius:5px; display:flex; flex-direction:column; gap:8px; box-shadow:inset 0 3px #8ba59614; }
++.controlLine .controlStation:not(:last-child)::after { content:"›"; position:absolute; top:50%; right:-15px; transform:translateY(-50%); color:#789383; font:700 20px/1 monospace; }
++.controlLine .controlStation[data-state="observed"]:not(:last-child)::after { color:#b3e0b4; text-shadow:0 0 8px #81c69060; }
++.controlStation[data-state="observed"],.controlStation[data-state="complete"],.controlStation[data-state="open"] { border-color:#7dae8d; box-shadow:inset 0 3px #6eaa79,0 0 13px #81bb8b13; }
++.controlStation[data-state="working"],.controlStation[data-state="waiting"] { border-color:#c0a45e; box-shadow:inset 0 3px #d6b660; }
++.controlStation[data-state="rejected"],.controlStation[data-state="halted"],.controlStation[data-state="unconfirmed"] { border-color:#af8070; box-shadow:inset 0 3px #a66557; }
++.stationHead h3 { font:700 13px/1.25 system-ui,sans-serif; margin:0; color:var(--ink); }
++.stationHead > span { display:block; color:#b8bc9d; font:10px/1.35 ui-monospace,monospace; margin-top:3px; }
++.controlNote { font:11px/1.4 system-ui,sans-serif; color:#afc0b4; margin:auto 0 0; overflow-wrap:anywhere; }
++.controlTickets,.controlLedger,.candidateRack { display:grid; gap:5px; }
++.controlTicket,.controlLedger > div { display:flex; min-width:0; align-items:center; gap:5px; padding:6px; border-radius:3px; background:#0c1d17; border:1px solid #344b3c; font-size:10px; }
++.controlTicket b { color:var(--agent); }
++.controlTicket small,.controlLedger small { font:9px/1.2 ui-monospace,monospace; color:var(--muted); text-align:right; margin-left:auto; }
++.paperIcon { display:inline-block; flex:0 0 11px; width:11px; height:14px; border:1px solid currentColor; color:#82998a; border-radius:1px; position:relative; background:repeating-linear-gradient(to bottom,transparent 0 2px,#8fa89c61 2px 3px,transparent 3px 5px); }
++.controlTicket[data-state="received"],.controlLedger > div[data-delivered="true"] { border-color:#679778; background:#1d3929; }
++.controlTicket[data-state="received"] small,.controlLedger > div[data-delivered="true"] small { color:#a8d8b1; }
++.controlTicket[data-state="working"] { border-color:var(--accent); }
++.controlTicket[data-state="working"] small { color:var(--accent); animation:signal 1.4s ease-in-out infinite; }
++.controlTicket[data-state="not-ready"] { border-color:#b57866; }
++.documentTray { min-height:52px; display:flex; align-items:flex-end; justify-content:center; gap:5px; padding:14px 5px 7px; border:1px solid #5a6e5e; border-bottom:5px solid #718677; border-radius:2px 2px 6px 6px; background:#091a13; }
++.documentTray > div { width:30%; max-width:33px; min-width:0; aspect-ratio: .73; display:grid; place-items:center; border:1px dashed #6b8474; border-radius:2px; color:#7f9b89; font:9px/1 monospace; }
++.documentTray > div[data-filled="true"] { background:repeating-linear-gradient(0deg,#dacead 0 4px,#a7a58a 4px 5px); border:1px solid #ece1b8; color:#344637; box-shadow:2px 2px 0 #4b5b4590; animation:paperArrive .3s ease-out both; }
++@keyframes paperArrive { from { transform:translateY(-7px); opacity:.2; } }
++.stationMetric { font:750 21px/1.15 ui-monospace,monospace; color:var(--ink); text-align:center; }
++.blueprint { min-width:0; border:1px solid #465e50; background:repeating-linear-gradient(90deg,#1a3028 0 15px,#274137 15px 16px); padding:6px 7px; border-radius:3px; display:flex; flex-wrap:wrap; gap:4px 6px; align-items:baseline; justify-content:space-between; }
++.blueprint > span { color:#c0cfc4; font-size:10px; }
++.blueprint > b { font-size:10px; color:#afc0b4; }
++.blueprint > small { font:10px/1.3 system-ui,sans-serif; color:#bfcec0; flex-basis:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
++.blueprint[data-state="failed-fast"],.blueprint[data-state="rejected"] { background:#392b25; border-color:#ad7667; }
++.blueprint[data-state="failed-fast"] > b,.blueprint[data-state="rejected"] > b { color:#f0a896; }
++.blueprint[data-state="selected"],.blueprint[data-state="validated"] { border-color:#80ae89; }
++.blueprint[data-state="selected"] { background:#244331; }
++.blueprint[data-state="selected"] > b,.blueprint[data-state="validated"] > b { color:#b4e2b9; }
++.blueprint[data-state="evaluating"] { border-color:var(--accent); }
++.blueprint[data-state="evaluating"] > b { color:var(--accent); animation:signal 1.5s ease-in-out infinite; }
++.physicalGate { position:relative; height:52px; background:repeating-linear-gradient(90deg,#111f19 0 17px,#20362c 17px 18px); border-bottom:4px solid #748777; width:100%; display:flex; justify-content:space-between; align-items:flex-end; padding:0 8px; overflow:hidden; }
++.gatePillar { height:38px; width:11px; border:1px solid #869887; background:repeating-linear-gradient(0deg,#40544a 0 6px,#213930 6px 8px); }
++.gateBarrier { position:absolute; width:calc(100% - 28px); height:8px; left:14px; bottom:17px; border:1px solid #e8c675; border-radius:2px; background:repeating-linear-gradient(-45deg,#ddba64 0 8px,#332d20 8px 15px); transition:transform .6s ease,bottom .6s ease; transform-origin:left center; }
++.physicalGate[data-open="true"] .gateBarrier { bottom:7px; transform:rotate(-78deg); border-color:#83ba8e; }
++.gateLight { position:absolute; right:10px; top:4px; width:9px; height:9px; border-radius:50%; background:#be765f; box-shadow:0 0 8px #bc765f70; }
++.physicalGate[data-open="true"] .gateLight { background:#b2ddaf; box-shadow:0 0 9px #a5d8b0; }
++.controlStation[data-state="waiting"] .gateLight { background:var(--accent); animation:signal 1.4s ease-in-out infinite; }
++.gateLabel { color:var(--ink); font-size:10px; text-align:center; }
++.controlStation[data-state="waiting"] .gateLabel { color:var(--accent); }
++.controlStation[data-state="open"] .gateLabel,.controlStation[data-state="complete"] .gateLabel { color:#abe0b2; }
++.controlLedger > div > span { color:#779785; }
++.controlLedger > div[data-delivered="true"] > span { color:#a9e2ad; }
++.schedulerBench { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
++.schedulerBench .controlStation { min-height:148px; }
++.pingBelt { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; background:repeating-linear-gradient(90deg,#263b30 0 6px,#101e19 6px 12px); border-block:2px solid #607867; padding:5px 0; }
++.pingParcel { min-width:0; display:flex; align-items:center; flex-direction:column; gap:3px; padding:4px 1px; background:#11251d; border:1px dashed #5c7565; border-radius:2px; color:#82998a; font-size:10px; }
++.pingParcel small { font-size:8px; line-height:1.15; overflow-wrap:anywhere; text-align:center; }
++.pingParcel[data-state="queued"] { border-style:solid; border-color:#d3b46c; color:#e2c476; background:#3a3422; }
++.pingParcel[data-state="released"],.pingParcel[data-state="observed"] { border-style:solid; border-color:#86b991; color:#c0edbc; background:#24452e; }
++.pingParcel[data-state="released"] .paperIcon { color:#c0edbc; animation:paperArrive .35s ease-out both; }
++.revisionRack { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
++.revisionRack > div { min-width:0; color:#93a89a; border:1px dashed #647c6c; background:#10251c; border-radius:2px; padding:8px 3px; text-align:center; }
++.revisionRack b { display:block; font-size:14px; }
++.revisionRack small { font-size:8px; overflow-wrap:anywhere; }
++.revisionRack > div[data-state="submitted"] { border-color:var(--accent); border-style:solid; color:var(--accent); }
++.revisionRack > div[data-state="coalesced"] { opacity:.62; text-decoration:line-through; }
++.revisionRack > div[data-state="executed"] { border-color:#9ccda5; color:#b8e2bf; border-style:solid; background:#24432e; }
++.queueTrack { display:grid; gap:3px; }
++.queueTrack > div { display:flex; align-items:center; gap:5px; padding:4px 6px; border:1px solid #45604e; background:#10241a; min-width:0; font-size:10px; border-radius:3px; }
++.queueTrack > div > span { flex:none; color:#b5ae91; font-size:9px; }
++.queueTrack > div > b { font-size:10px; overflow-wrap:anywhere; }
++.queueTrack > div > small { margin-left:auto; text-align:right; color:var(--muted); font-size:9px; }
++.queueTrack > div[data-queue-job="urgent"] { background:#51412a; border-color:var(--accent); color:var(--accent); }
++.queueTrack > div[data-queue-job="unobserved"] { opacity:.6; border-style:dashed; }
++.interlock { display:flex; align-items:center; gap:8px; min-height:60px; }
++.interlockButton { width:48px; height:48px; flex-shrink:0; display:grid; place-items:center; border-radius:50%; padding:6px; background:repeating-conic-gradient(#d4ba70 0 20deg,#1f281d 20deg 40deg); box-shadow:0 4px #081510; }
++.interlockButton > span { display:block; width:100%; height:100%; border-radius:50%; border:2px solid #e08a75; background:radial-gradient(circle at 35% 30%,#b87763,#763e37); box-shadow:0 3px 2px #0008; transition:transform .25s ease; }
++.interlock[data-confirmed="true"] .interlockButton > span { background:radial-gradient(circle at 40% 35%,#e58a78,#923d34); transform:scale(.85); box-shadow:inset 0 3px 5px #532c25; }
++.interlock b,.interlock small { display:block; overflow-wrap:anywhere; }
++.interlock b { font-size:10px; }
++.interlock small { color:#a7b9ac; font:10px/1.4 system-ui,sans-serif; margin-top:4px; }
++.interlock[data-confirmed="true"] b { color:#bce1bd; }
++
++@media (max-width:1100px) {
++    .controlLine { grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px 16px; }
++    .controlLine .controlStation:nth-child(3)::after { display:none; }
++    .controlLine .controlStation:last-child { grid-column:span 2; }
++    .schedulerBench { grid-template-columns:repeat(2,minmax(0,1fr)); }
++}
++@media (max-width:680px) {
++    .controlBody { padding:11px; }
++    .controlLine { grid-template-columns:minmax(0,1fr); gap:15px; }
++    .controlLine .controlStation:last-child { grid-column:auto; }
++    .controlLine .controlStation:not(:last-child)::after,.controlLine .controlStation:nth-child(3)::after { display:block; top:auto; bottom:-16px; right:50%; transform:rotate(90deg); }
++    .schedulerBench { grid-template-columns:minmax(0,1fr); }
++    .schedulerBench .controlStation { min-height:0; }
++    .controlTickets,.controlLedger { grid-template-columns:repeat(3,minmax(0,1fr)); }
++    .controlTicket,.controlLedger > div { flex-wrap:wrap; }
++    .controlTicket small,.controlLedger small { flex-basis:100%; text-align:left; }
++    .documentTray { min-height:45px; align-items:center; padding-top:6px; }
++}
++@media(prefers-reduced-motion: reduce) {
++    .controlPanel *,.controlPanel *::after,.controlPanel *::before { animation:none!important; transition:none!important; }
++}
++
++/* Paperwork has weight. Each received checkpoint launches an inexpensive
++   one-shot motion inside the station; the authoritative status is untouched. */
++.relay { display:grid; gap:3px; margin-top:auto; }
++.relayTrack { height:14px; position:relative; background:repeating-linear-gradient(90deg,#344a3b 0 3px,#12231a 3px 12px); border-block:1px solid #697e6d; border-radius:2px; overflow:hidden; }
++.relayTrack::after { content:""; position:absolute; right:0; top:0; bottom:0; width:4px; background:#a9b5a1; opacity:.7; }
++.relayPacket { position:absolute; left:calc(100% - 19px); top:1px; width:17px; height:10px; background:linear-gradient(165deg,#e8dcaf 0 45%,#9f976e 47% 53%,#f2e4b3 55%); border:1px solid #edcd88; border-radius:1px; box-shadow:0 0 6px #d5bc7955; animation:paperTransit 1.25s cubic-bezier(.35,.05,.15,1) both; z-index:1; }
++.relay small { text-align:right; font-size:8px; color:#9bb09e; letter-spacing:.02em; }
++@keyframes paperTransit { 0% { left:-18px; opacity:.5; } 15% { opacity:1; } 72% { left:calc(100% - 36px); } 100% { left:calc(100% - 19px); } }
++.clerkIcon { flex:0 0 19px; width:19px; height:20px; border:1px solid var(--agent); border-radius:3px; position:relative; background:#0d2219; }
++.clerkIcon::before { content:""; width:6px; height:6px; position:absolute; top:3px; left:5px; border-radius:50%; background:var(--agent); }
++.clerkIcon i { position:absolute; width:12px; height:7px; bottom:2px; left:2px; border-radius:5px 5px 2px 2px; background:var(--agent); opacity:.8; }
++.controlTicket[data-state="received"] .clerkIcon { animation:clerkFile .7s ease-out both; }
++@keyframes clerkFile { 0% { transform:translateX(-4px) rotate(-7deg); opacity:.6; } 60% { transform:translateX(5px) rotate(4deg); } 100% { transform:translateX(0); opacity:1; } }
++.controlSpeech { border:1px solid #5b6c5f; background:#0b1c15; position:relative; border-radius:4px; padding:6px; display:flex; flex-direction:column; gap:3px; min-width:0; margin:2px 0; }
++.controlSpeech::before { content:""; position:absolute; width:6px; height:6px; background:#0b1c15; border-top:1px solid #5b6c5f; border-left:1px solid #5b6c5f; top:-4px; left:11px; transform:rotate(45deg); }
++.controlSpeech b { color:var(--agent); font-size:9px; }
++.controlSpeech span { font:10px/1.35 system-ui,sans-serif; color:#d1dcd0; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
++.documentTray > div[data-filled="true"] { animation:paperArrive 1s cubic-bezier(.23,.65,.22,1) both; }
++.blueprint[data-state="failed-fast"] > b,.blueprint[data-state="rejected"] > b,
++.blueprint[data-state="selected"] > b,.blueprint[data-state="validated"] > b,
++.controlTicket[data-state="received"] small,.controlLedger > div[data-delivered="true"] > span {
++    animation:stampPaper .42s .4s ease-out both;
++}
++@keyframes stampPaper { from { opacity:0; transform:scale(1.25) rotate(-5deg); } to { opacity:1; transform:scale(1) rotate(0); } }
++.gateBarrier { transition:transform .85s .15s cubic-bezier(.4,.1,.25,1),bottom .85s .15s cubic-bezier(.4,.1,.25,1); }
++.pingParcel[data-state="queued"] { animation:parcelEnter .55s ease-out both; }
++.pingParcel[data-state="queued"]:nth-child(2) { animation-delay:.13s; }
++.pingParcel[data-state="queued"]:nth-child(3) { animation-delay:.26s; }
++.pingParcel[data-state="queued"]:nth-child(4) { animation-delay:.39s; }
++.pingParcel[data-state="released"] { animation:parcelRelease .85s cubic-bezier(.3,.15,.2,1) both; }
++@keyframes parcelEnter { from { transform:translateY(-7px); opacity:.15; } to { transform:translateY(0); opacity:1; } }
++@keyframes parcelRelease { 0% { transform:translateX(-10px); opacity:.3; } 60% { transform:translateX(5px); } 100% { transform:translateX(0); opacity:1; } }
++.revisionRack > div[data-state="submitted"] { animation:parcelEnter .7s ease-out both; }
++.revisionRack > div[data-state="submitted"]:nth-child(2) { animation-delay:.15s; }
++.revisionRack > div[data-state="submitted"]:nth-child(3) { animation-delay:.3s; }
++.queueTrack > div:not([data-queue-job="unobserved"]) { animation:parcelRelease .65s ease-out both; }
++@media(prefers-reduced-motion: reduce) {
++    .controlPanel *,.controlPanel *::after,.controlPanel *::before { animation:none!important; transition:none!important; }
++}
++/* Each department has a short office route; the colored courier crosses it
++   as the real department request/thinking/report checkpoints arrive. */
++.controlTicket { flex-wrap:wrap; }
++.clerkRoute { flex-basis:100%; width:100%; position:relative; margin-top:1px; height:11px; background:repeating-linear-gradient(90deg,#425d4c 0 8px,#263a30 8px 14px); border-block:1px solid #617667; border-radius:2px; overflow:hidden; }
++.courier { position:absolute; top:0; left:2px; width:15px; height:9px; border-radius:4px 2px 2px 4px; border:1px solid var(--agent); background:#172b22; opacity:.45; transition:left 1.1s cubic-bezier(.3,.15,.2,1),opacity .25s ease; z-index:1; }
++.courier::before { content:""; position:absolute; left:1px; top:1px; width:5px; height:5px; border-radius:50%; background:var(--agent); }
++.courier i { position:absolute; right:1px; top:1px; width:5px; height:5px; background:#d9d3b5; border-radius:1px; }
++.routeMailbox { position:absolute; right:2px; top:0; width:9px; height:10px; background:#4c6252; border:1px solid #879787; border-radius:2px 2px 0 0; }
++.controlTicket[data-state="requested"] .courier { opacity:1; left:17%; }
++.controlTicket[data-state="working"] .courier { opacity:1; left:43%; }
++.controlTicket[data-state="received"] .courier,.controlTicket[data-state="not-ready"] .courier { opacity:1; left:calc(100% - 23px); }
++.controlTicket[data-state="received"] .routeMailbox { background:#6a966e; border-color:#b5d5ae; }
++.pingParcel small,.revisionRack small { font-size:9px; }
++@media (prefers-reduced-motion: reduce) { .courier { transition:none!important; } }
++
++/* A tiny boardroom on the plan-review station; the clerk seating motion
++   starts when actual planning/score telemetry reaches the diagram. */
++.meetingRoom { height:86px; position:relative; border-radius:4px; border:1px dashed #536b59; background:repeating-linear-gradient(0deg,#10231b 0 13px,#1c3529 13px 14px),repeating-linear-gradient(90deg,transparent 0 13px,#1c3529 13px 14px); margin:2px 0; overflow:hidden; }
++.meetingDesk { width:70%; height:27px; position:absolute; left:15%; top:29px; display:flex; justify-content:center; align-items:center; gap:9px; border:2px solid #8c8563; border-radius:50%; background:#4a4431; box-shadow:0 4px #071a13; }
++.meetingDesk .paperIcon { transform:rotate(-10deg); color:#e2d3ad; background:#d4c99e; opacity:.4; }
++.meetingDesk .paperIcon:last-child { transform:rotate(12deg); }
++.meetingSeat { position:absolute; display:flex; align-items:center; gap:2px; flex-direction:column; width:32px; margin-left:-16px; opacity:.35; }
++.meetingSeat[data-role="DIRECTOR"] { left:50%; top:2px; flex-direction:row; justify-content:center; width:46px; margin-left:-23px; }
++.meetingSeat[data-role="CPU"] { left:19%; bottom:2px; }
++.meetingSeat[data-role="RAM"] { left:50%; bottom:2px; }
++.meetingSeat[data-role="BUS"] { left:81%; bottom:2px; }
++.meetingSeat .clerkIcon { flex:0 0 19px; }
++.meetingSeat small { color:var(--agent); font:8px/1 monospace; }
++.meetingRoom[data-convened="true"] .meetingSeat { opacity:1; animation:takeSeat .85s cubic-bezier(.3,.15,.2,1) both; }
++.meetingRoom[data-convened="true"] .meetingSeat[data-role="CPU"] { animation-delay:.13s; }
++.meetingRoom[data-convened="true"] .meetingSeat[data-role="RAM"] { animation-delay:.25s; }
++.meetingRoom[data-convened="true"] .meetingSeat[data-role="BUS"] { animation-delay:.38s; }
++.meetingRoom[data-convened="true"] .meetingDesk .paperIcon { opacity:1; }
++.meetingSeat[data-speaking="true"] .clerkIcon { background:#324a39; box-shadow:0 0 10px var(--agent); }
++@keyframes takeSeat { from { transform:translateY(15px); opacity:.1; } to { transform:translateY(0); opacity:1; } }
++@media (prefers-reduced-motion: reduce) { .meetingSeat,.meetingRoom[data-convened="true"] .meetingSeat { animation:none!important; } }
+diff --git a/tests/e2e/factory.spec.ts b/tests/e2e/factory.spec.ts
+index a9ed48b..6900cbd 100644
+--- a/tests/e2e/factory.spec.ts
++++ b/tests/e2e/factory.spec.ts
+@@ -5,6 +5,10 @@ test("a visitor discovers the iterator and can authorize four more real relocati
+     await page.goto("/");
+     await expect(page.getByRole("heading", { name: "Factory operations" })).toBeVisible();
+     await expect(page.getByText("LIVE CONNECTION", { exact: true })).toBeVisible({ timeout: 30_000 });
++    const diagram = page.getByRole("region", { name: "Live workflow diagram" });
++    await expect(diagram).toBeVisible();
++    await expect(diagram.locator('[data-control="gate"]')).toHaveAttribute("data-state", "locked");
++    await expect(diagram.locator('[data-ledger-role][data-delivered="true"]')).toHaveCount(0);
+     const modules = page.locator("[data-module]");
+     await expect(modules).toHaveCount(3);
+     await expect(page.locator('[data-module][data-location="0"]')).toHaveCount(3);
+@@ -23,11 +27,21 @@ test("a visitor discovers the iterator and can authorize four more real relocati
+     await expect(page.locator('[data-day="4"]')).toHaveAttribute("data-evidence", "active");
+     await expect(page.locator('[data-day="11"]')).toHaveAttribute("data-evidence", "observed");
+     await expect(page.locator('[data-day="12"]')).toHaveAttribute("data-evidence", "observed");
++    await expect(diagram.locator('[data-batch-count]')).toHaveText("3/3");
++    await expect(diagram.locator('[data-candidate="1"]')).toHaveAttribute("data-state", "failed-fast");
++    await expect(diagram.locator('[data-candidate="2"]')).toHaveAttribute("data-state", "selected");
++    await expect(diagram.locator('[data-control="gate"]')).toHaveAttribute("data-state", "waiting");
+     // A successful rehearsal must not authorize or transfer the real factory.
+     await expect(page.locator('[data-module][data-location="0"]')).toHaveCount(3);
+     for (const day of [2, 5, 6, 7, 8, 10]) {
+         await expect(page.locator(`[data-day="${day}"]`)).toHaveAttribute("data-evidence", "observed", { timeout: 20_000 });
+     }
++    for (const station of ["throttle", "debounce", "queue", "cancellation"]) {
++        await expect(diagram.locator(`[data-control="${station}"]`)).toHaveAttribute("data-state", "observed");
++    }
++    await expect(diagram.locator('[data-ping][data-state="released"]')).toHaveCount(4);
++    await expect(diagram.locator('[data-queue-position="2"]')).toHaveAttribute("data-queue-job", "urgent");
++    await expect(diagram.locator('[data-revision="3"]')).toHaveAttribute("data-state", "executed");
+     await expect(page.locator('[data-day="7"] summary')).toContainText("OBSERVED · 4/4 released");
+     await page.locator('[data-day="7"] summary').click();
+     await expect(page.locator('[data-day="7"]')).toContainText("4 pings submitted together. 4/4 released.");
+@@ -40,6 +54,7 @@ test("a visitor discovers the iterator and can authorize four more real relocati
+     await page.getByRole("button", { name: "Authorize" }).click();
+ 
+     await expect(ram).toHaveAttribute("data-location", "1", { timeout: 40_000 });
++    await expect(diagram.locator('[data-ledger-role="RAM"]')).toHaveAttribute("data-delivered", "true");
+     // Assert the physical layout also responds; data attributes alone do not
+     // prove that the CSS transition moved the machine.
+     await expect.poll(async () => (await ram.boundingBox())!.x).toBeGreaterThan(initialX + 20);
+@@ -66,6 +81,9 @@ test("a visitor discovers the iterator and can authorize four more real relocati
+     await expect(page.getByText("index: 4 → 5", { exact: true })).toBeVisible({ timeout: 40_000 });
+     await expect(page.locator('[data-index="5"][data-current="true"]')).toBeVisible();
+     await expect(page.getByText("5/5 relocations completed this session")).toBeVisible();
++    await expect(diagram.locator('[data-control="gate"]')).toHaveAttribute("data-state", "complete");
++    await expect(diagram.locator('[data-ledger-role][data-delivered="true"]')).toHaveCount(3);
++    await expect(diagram.locator('[data-control="throttle"]')).toHaveAttribute("data-state", "observed");
+     await expect(page.getByText("12/12 observed", { exact: true })).toBeVisible();
+     await expect(page.getByRole("button", { name: "Run 4 more migrations" })).toHaveCount(0);
+     await expect(page.getByRole("button", { name: "New session" })).toBeVisible();
+@@ -81,6 +99,8 @@ test("a visitor can deny migration without any module moving or index reveal", a
+     await page.getByRole("button", { name: "Deny" }).click();
+     await expect(page.getByRole("button", { name: "New session" })).toBeVisible({ timeout: 30_000 });
+     await expect(page.getByText("Authorization denied.", { exact: true }).first()).toBeVisible();
++    await expect(page.locator('[data-control="gate"]')).toHaveAttribute("data-state", "halted");
++    await expect(page.locator('[data-ledger-role][data-delivered="true"]')).toHaveCount(0);
+     await expect(page.locator('[data-module][data-location="0"]')).toHaveCount(3);
+     await expect(page.getByText("MISSION ACCOMPLISHED")).toHaveCount(0);
+ });
+@@ -93,6 +113,7 @@ test("mobile console fits the viewport without exposing the punchline", async ({
+     await expect(page.getByRole("button", { name: "Start factory" })).toBeVisible();
+     await expect(page.getByRole("heading", { name: "Department radio" })).toBeVisible();
+     await expect(page.locator("[data-day]")).toHaveCount(12);
++    await expect(page.getByRole("region", { name: "Live workflow diagram" })).toBeVisible();
+     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+     if (process.env.FACTORY_CAPTURE_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("mobile.png"), fullPage: true });
+     await expect(page.getByText("MISSION ACCOMPLISHED")).toHaveCount(0);
+diff --git a/tests/website/factory-control.test.tsx b/tests/website/factory-control.test.tsx
+new file mode 100644
+index 0000000..7c6bf94
+--- /dev/null
++++ b/tests/website/factory-control.test.tsx
+@@ -0,0 +1,145 @@
++// @vitest-environment jsdom
++import { cleanup, render, screen, within } from "@testing-library/react";
++import { afterEach, describe, expect, it } from "vitest";
++import FactoryControl from "../../src/app/FactoryControl";
++import { deriveControlLine, deriveSchedulerBench, type ControlInput } from "../../src/app/factory-control-view";
++import { mockDepartmentAgent, mockDirectorAgent } from "../../src/agents/mock";
++import type { FactoryActivity } from "../../src/inngest/factory-progress";
++import type { CommissioningSample } from "../../src/inngest/commissioning-evidence";
++import { initial, progress, ramMoved, reconstructed } from "./fixtures";
++
++const input = (overrides: Partial<ControlInput> = {}): ControlInput => ({
++    entries: [], history: [], state: initial, waiting: false, settled: false, terminal: false, ...overrides
++});
++const entry = (overrides: Partial<FactoryActivity>): FactoryActivity => ({ id: "test", stage: "dispatch", lines: [], ...overrides });
++const commissioning = (...samples: CommissioningSample[]) => samples.map((sample, index) =>
++    entry({ id: `sample-${index}`, stage: "commissioning", commissioning: sample }));
++const reports = [mockDepartmentAgent("CPU"), mockDepartmentAgent("RAM"), mockDepartmentAgent("BUS")];
++const filed = entry({ id: "report-RAM", stage: "report", report: reports[1] });
++const valid = entry({ id: "evaluation-2", stage: "evaluation", attempt: 2, index: 0, valid: true });
++const invalid = entry({ id: "evaluation-1", stage: "evaluation", attempt: 1, index: 0, valid: false });
++const accepted = progress("waiting-approval", { attempt: 2, plan: mockDirectorAgent(2), reports });
++const rejected = progress("plan-rejected", { attempt: 1, failedFast: true, message: "BUS cannot leave remaining modules behind" });
++const samples: CommissioningSample[] = [
++    { kind: "started" },
++    { kind: "throttle-dispatched", submittedAt: 1000, acceptedAt: 1100, jobs: [1, 2, 3, 4] },
++    { kind: "throttle-start", job: 1, submittedAt: 1000, startedAt: 1100, runId: "t1" },
++    { kind: "throttle-start", job: 2, submittedAt: 1000, startedAt: 1200, runId: "t2" },
++    { kind: "throttle-start", job: 3, submittedAt: 1000, startedAt: 6100, runId: "t3" },
++    { kind: "throttle-start", job: 4, submittedAt: 1000, startedAt: 11100, runId: "t4" },
++    { kind: "debounce-dispatched", acceptedAt: [1000, 1100, 1200] },
++    { kind: "debounce-run", pulse: 3, startedAt: 4250, runId: "d3" },
++    { kind: "debounce-closed", at: 9200 },
++    { kind: "queue-window", job: "blocker", startedAt: 1000, endedAt: 5500, routineAcceptedAt: 1100, urgentAcceptedAt: 1400, runId: "r" },
++    { kind: "queue-window", job: "routine", startedAt: 5900, endedAt: 6100, runId: "c" },
++    { kind: "queue-window", job: "urgent", startedAt: 5600, endedAt: 5750, runId: "b" },
++    { kind: "cancelled", runId: "reminder" }
++];
++
++afterEach(cleanup);
++
++describe("Control line: real workflow checkpoints", () => {
++    it("renders idle stations and an engaged gate without revealing the goal", () => {
++        const { container } = render(<FactoryControl {...input()} connected />);
++        expect(screen.getByRole("region", { name: "Live workflow diagram" })).toBeTruthy();
++        expect(container.querySelector('[data-control="gate"]')?.getAttribute("data-state")).toBe("locked");
++        expect(container.querySelectorAll('[data-ledger-role][data-delivered="true"]')).toHaveLength(0);
++        expect(container.querySelectorAll('[data-state="observed"]')).toHaveLength(0);
++        expect(screen.queryByText(/i\+\+|MISSION ACCOMPLISHED/)).toBeNull();
++    });
++    it("receives report documents individually, and waits for the actual batch", () => {
++        const one = deriveControlLine(input({ entries: [filed] }));
++        expect(one.reportCount).toBe(1);
++        expect(one.reports.find(r => r.role === "RAM")?.status).toBe("received");
++        expect(one.batchReady).toBe(false);
++        const three = deriveControlLine(input({ entries: [filed], history: [progress("reports-ready", { reports })] }));
++        expect(three.reportCount).toBe(3);
++        expect(three.batchReady).toBe(true);
++    });
++    it("does not mark a scored plan selected, or a score rejection fail-fast, until authoritative confirmation", () => {
++        const early = deriveControlLine(input({ entries: [invalid, valid] }));
++        expect(early.candidates.map(c => c.status)).toEqual(["rejected", "validated"]);
++        const final = deriveControlLine(input({ entries: [invalid, valid], history: [rejected, accepted], waiting: true }));
++        expect(final.candidates.map(c => c.status)).toEqual(["failed-fast", "selected"]);
++        expect(final.gate).toBe("waiting");
++        expect(final.candidates[0].reason).toContain("BUS cannot leave");
++    });
++    it("shows actual authorization and delivery, and freezes the gate on cancellation", () => {
++        const { container, rerender } = render(<FactoryControl {...input({ history: [accepted], waiting: true })} connected />);
++        expect(container.querySelector('[data-control="gate"]')?.getAttribute("data-state")).toBe("waiting");
++        const moved = progress("transferred", { state: ramMoved, moduleId: "RAM" });
++        rerender(<FactoryControl {...input({ state: ramMoved, history: [accepted, moved] })} connected />);
++        expect(container.querySelector('[data-control="gate"]')?.getAttribute("data-state")).toBe("open");
++        expect(container.querySelector('[data-ledger-role="RAM"]')?.getAttribute("data-delivered")).toBe("true");
++        expect(container.querySelectorAll('[data-ledger-role][data-delivered="true"]')).toHaveLength(1);
++        rerender(<FactoryControl {...input({ state: ramMoved, history: [accepted, moved], terminal: true })} connected />);
++        expect(container.querySelector('[data-control="gate"]')?.getAttribute("data-state")).toBe("halted");
++        expect(container.querySelectorAll('[data-ledger-role][data-delivered="true"]')).toHaveLength(1);
++    });
++    it("retains the completed ledger while settled, then opens a separate next-plot dossier", () => {
++        const checkpoint = progress("complete", { state: reconstructed, canContinue: true });
++        const completed = deriveControlLine(input({ state: reconstructed, settled: true, terminal: true, history: [rejected, accepted, checkpoint] }));
++        expect(completed.source).toBe(0);
++        expect(completed.gate).toBe("complete");
++        expect(completed.transfers.every(t => t.delivered)).toBe(true);
++        const newDossier = progress("reports-ready", { state: reconstructed, reports });
++        const next = deriveControlLine(input({ state: reconstructed, history: [accepted, checkpoint, newDossier], entries: [invalid, valid, filed] }));
++        expect(next.source).toBe(1);
++        expect(next.batchReady).toBe(true);
++        expect(next.candidates.map(c => c.status)).toEqual(["idle", "idle"]);
++        expect(next.transfers.every(t => !t.delivered)).toBe(true);
++    });
++    it("retains actual dialogue in its relevant station without inventing dialogue", () => {
++        const quote = { speaker: "DIRECTOR" as const, text: "Test this route independently." };
++        const { container } = render(<FactoryControl {...input({
++            entries: [entry({ stage: "planning", attempt: 1, lines: [quote] })]
++        })} connected />);
++        expect(within(container.querySelector('[data-control="evaluation"]') as HTMLElement).getByText(/Test this route independently/)).toBeTruthy();
++        expect(container.querySelector('[data-convened="true"] [data-role="DIRECTOR"]')?.getAttribute("data-speaking")).toBe("true");
++    });
++});
++
++describe("Scheduler test bench", () => {
++    it("represents each acknowledged ping and waits for actual releases", () => {
++        const result = deriveSchedulerBench(commissioning(...samples.slice(0, 4)));
++        expect(result.pings.map(ping => ping.status)).toEqual(["released", "released", "queued", "queued"]);
++        expect(result.verification.throttle).toBe(false);
++        expect(result.verification.throttleReleased).toBe(2);
++    });
++    it("does not claim the final revision was coalesced until the observation window closes", () => {
++        const early = deriveSchedulerBench(commissioning(...samples.filter(s => s.kind === "debounce-dispatched" || s.kind === "debounce-run")));
++        expect(early.pulses.map(p => p.status)).toEqual(["submitted", "submitted", "executed"]);
++        expect(early.verification.debounce).toBe(false);
++    });
++    it("matches a ping arriving before its dispatch message without inventing an acknowledgement", () => {
++        const receivedFirst = deriveSchedulerBench(commissioning(samples[2]));
++        expect(receivedFirst.pings[0].status).toBe("observed");
++        expect(receivedFirst.verification.throttle).toBe(false);
++        const withDispatch = deriveSchedulerBench(commissioning(samples[2], samples[1]));
++        expect(withDispatch.pings[0].status).toBe("released");
++        expect(withDispatch.pings[1].status).toBe("queued");
++    });
++    it("uses measured ordering even when telemetry is delivered out of order and shows all verified controls", () => {
++        const entries = commissioning(...[...samples].reverse());
++        const bench = deriveSchedulerBench(entries);
++        expect(bench.windows.map(w => w.job)).toEqual(["blocker", "urgent", "routine"]);
++        expect(bench.pulses.map(p => p.status)).toEqual(["coalesced", "coalesced", "executed"]);
++        const { container } = render(<FactoryControl {...input({ entries })} connected />);
++        expect(container.querySelectorAll('[data-ping][data-state="released"]')).toHaveLength(4);
++        expect(container.querySelector('[data-queue-position="2"]')?.getAttribute("data-queue-job")).toBe("urgent");
++        expect(container.querySelector('[data-revision="3"]')?.getAttribute("data-state")).toBe("executed");
++        for (const control of ["throttle", "debounce", "queue", "cancellation"]) {
++            expect(container.querySelector(`[data-control="${control}"]`)?.getAttribute("data-state")).toBe("observed");
++        }
++        // Disposable work is never permission to move the real factory.
++        expect(container.querySelector('[data-control="gate"]')?.getAttribute("data-state")).toBe("locked");
++        expect(container.querySelectorAll('[data-ledger-role][data-delivered="true"]')).toHaveLength(0);
++    });
++    it("never paints verification green from completed but invalid measurements", () => {
++        const invalid = samples.map(sample => sample.kind === "throttle-start" ? { ...sample, startedAt: 1100 + sample.job } : sample);
++        const { container } = render(<FactoryControl {...input({ entries: commissioning(...invalid) })} connected />);
++        expect(container.querySelectorAll('[data-ping][data-state="released"]')).toHaveLength(4);
++        expect(container.querySelector('[data-control="throttle"]')?.getAttribute("data-state")).toBe("unconfirmed");
++        expect(screen.queryByText(/timing verified/)).toBeNull();
++    });
++});
