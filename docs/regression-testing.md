@@ -53,8 +53,10 @@ Browser traces may contain data from the test environment.
 | tests/website/factory-console.test.tsx | Visitor controls, duplicate starts, authorization/denial/stop requests, recovery, scoped token, completion and fresh session |
 | tests/api/public-demo.test.ts | Existing quota/security contracts plus custom-only credentials |
 | tests/website/activity.test.ts | Agent attribution, stable ID deduplication, authoritative report precedence and honest twelve-day evidence |
-| tests/inngest/workflows.test.ts | Actual handler contracts, ordering of Realtime publications and scores, failure paths |
-| tests/e2e/factory.spec.ts | Real browser, local scheduler and both Realtime streams; dialogue, evidence, approval/denial, module movement, final reveal and mobile fit |
+| tests/inngest/workflows.test.ts | Actual handler contracts, independent competing director branches, scores, fail-fast, deterministic selection and bounded fallback |
+| tests/inngest/commissioning-workflows.test.ts | Keyed scheduler constraints, bounded bursts and scoped terminal cancellation |
+| tests/inngest/commissioning-evidence.test.ts | Measurement-based UI evidence, positive and negative cases |
+| tests/e2e/factory.spec.ts | Real browser, local scheduler and both Realtime streams; dialogue, evidence, all twelve observed, approval/denial, module movement, final reveal and mobile fit |
 
 The tests assert behavior, not CSS class names or screenshots, in order to
 allow visual designs to evolve. Preserve the semantic interaction contract
@@ -81,7 +83,7 @@ longer displays a success reveal when combined with a completion notification.
 
 ## Feature contracts and remaining tests
 
-The [factory experience](factory-experience.md) is implemented and tested.
+The [factory experience](factory-experience.md) and [commissioning checks](commissioning.md) are implemented and tested.
 Status and activity use separate session channels. Keep both subscriptions
 authorized and never allow dialogue or a completed department run to modify
 the authoritative engine state. The inspector must continue distinguishing

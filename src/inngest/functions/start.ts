@@ -39,5 +39,11 @@ export const startFactory = inngest.createFunction(
             id: "dispatch", stage: "dispatch",
             lines: [{ speaker: "CONTROL", text: "Factory initialized. Three departmental requests dispatched. Stand by for reports." }]
         });
+
+        await step.sendEvent("request-commissioning", {
+            id: `factory-commissioning-${event.data.sessionId}`,
+            name: "factory/commissioning.requested",
+            data: { sessionId: event.data.sessionId }
+        });
     }
 );

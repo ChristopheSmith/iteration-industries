@@ -1,8 +1,9 @@
 
 import { NonRetriableError } from "inngest";
+import type { MigrationPlan } from "../../agents/types";
 import { inngest } from "../client";
-import { directorAgent } from "./director";
-import { planDialogue, planningDialogue } from "../../agents/personality";
+import { directorAgent, PLAN_REJECTED } from "./director";
+import { planningDialogue } from "../../agents/personality";
 import { validatePlan } from "../../agents/validatePlan";
 import { activityChannel, factoryChannel } from "../factory-progress";
 
@@ -39,75 +40,83 @@ export const migrateFactory = inngest.createFunction(
         await step.realtime.publish("reports-ready", channel.status, {
             phase: "reports-ready",
             state,
-            message: "Departmental dossier received. Director reviewing plans.",
+            message: "Departmental dossier received. Director launching competing plans.",
             reports: event.data.reports
         });
 
         const activity = activityChannel({ sessionId: event.data.sessionId }).activity;
 
         let acceptedRoute: ModuleKind[] | undefined;
-
         let feedback = "";
 
-        // Director gets a maximum of three attempts.
-        for (let attempt = 1; attempt <= 3; attempt++) {
+        // First two candidates are truly independent, parallel invocations.
+        // If neither is valid, allow one final attempt with their feedback.
+        for (const attempts of [[1, 2], [3]]) {
+            for (const attempt of attempts) {
+                await step.realtime.publish(`director-thinking-${attempt}`, activity, {
+                    id: `planning-${attempt}`, stage: "planning", attempt, lines: planningDialogue(attempt)
+                });
+            }
 
-            await step.realtime.publish(`director-thinking-${attempt}`, activity, {
-                id: `planning-${attempt}`, stage: "planning", attempt, lines: planningDialogue(attempt)
-            });
-
-            const plan = await step.invoke(
-                `request-plan-${attempt}`,
-                {
+            const outcomes = await Promise.allSettled(attempts.map(attempt =>
+                step.invoke(`request-plan-${attempt}`, {
                     function: directorAgent,
                     data: {
-                        attempt,
-                        state,
-                        reports: event.data.reports,
-                        feedback
-                    }
+                        sessionId: event.data.sessionId,
+                        attempt, state, reports: event.data.reports, feedback
+                    },
+                    timeout: "30s"
+                })
+            ));
+
+            // Stable ordering makes selection deterministic even when candidates
+            // finish out of order. Never use a rejected or unvalidated route.
+            let selected: { attempt: number; plan: MigrationPlan } | undefined;
+            const failures: string[] = [];
+            for (const [i, outcome] of outcomes.entries()) {
+                const attempt = attempts[i];
+                if (outcome.status === "rejected") {
+                    const raw = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+                    const marker = raw.indexOf(PLAN_REJECTED);
+                    const failedFast = marker >= 0;
+                    const message = failedFast ? raw.slice(marker + PLAN_REJECTED.length).trim()
+                        : "Candidate did not return a validated route.";
+                    failures.push(message);
+                    await step.realtime.publish(`plan-rejected-${attempt}`, channel.status, {
+                        phase: "plan-rejected", state, attempt, failedFast, message
+                    });
+                    continue;
                 }
-            );
-
-            const evaluation = await step.run(
-                `validate-plan-${attempt}`,
-                () => validatePlan(state, plan.route)
-            );
-
-            // Record the real evaluation in Inngest.
-            await step.score(
-                `score-plan-${attempt}`,
-                {
-                    name: "valid-migration-plan",
-                    value: evaluation.valid
+                const plan = outcome.value;
+                // Defence in depth: validate again at the authority boundary.
+                const evaluation = await step.run(`confirm-plan-${attempt}`, () => validatePlan(state, plan.route));
+                if (!evaluation.valid) {
+                    failures.push(evaluation.reason);
+                    await step.realtime.publish(`plan-rejected-${attempt}`, channel.status, {
+                        phase: "plan-rejected", state, attempt, plan, message: evaluation.reason
+                    });
+                    continue;
                 }
-            );
+                selected ??= { attempt, plan };
+            }
 
-            await step.realtime.publish(`director-evaluation-${attempt}`, activity, {
-                id: `evaluation-${attempt}`, stage: "evaluation", attempt, valid: evaluation.valid,
-                lines: planDialogue(plan, evaluation)
-            });
-
-            if (evaluation.valid) {
+            if (selected) {
+                const { attempt, plan } = selected;
                 acceptedRoute = plan.route;
+                await step.realtime.publish(`director-selection-${attempt}`, activity, {
+                    id: `selected-${attempt}`, stage: "selection", lines: [
+                        { speaker: "DIRECTOR", text: `Candidate ${attempt} wins. Move the parts in that order.` },
+                        { speaker: "CONTROL", text: "Evaluation passed. Human authorization required." }
+                    ]
+                });
                 await step.realtime.publish(`plan-accepted-${attempt}`, channel.status, {
-                    phase: "waiting-approval",
-                    state,
-                    attempt,
-                    plan,
+                    phase: "waiting-approval", state, attempt, plan,
                     message: "Migration plan approved by inspection. Awaiting authorization."
                 });
                 break;
             }
 
-            feedback = evaluation.reason;
-            await step.realtime.publish(`plan-rejected-${attempt}`, channel.status, {
-                phase: "plan-rejected",
-                state,
-                attempt,
-                plan,
-                message: evaluation.reason
-            });
+            feedback = failures.join(" | ");
         }
 
         // Fail fast if the planning budget was exhausted.

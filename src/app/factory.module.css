@@ -181,3 +181,5 @@
 .transmission .dialogue:nth-of-type(5) { animation-delay: .26s; }
 .sourceLink { display: block; color: var(--accent); text-underline-offset: 3px; }
 .sourceLink:hover { color: white; }
+
+.observation { border-left: 2px solid #dbb96d; padding-left: 9px; color: var(--ink); font-variant-numeric: tabular-nums; }

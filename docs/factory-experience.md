@@ -20,14 +20,16 @@ not model responses, hidden model reasoning, or a new decision-making system.
 flowchart TD
     A[Start: initialize and fan out] --> B[CPU / RAM / BUS department runs]
     B --> C[Collector: batch three reports]
-    C --> D[Migration: invoke director]
-    D --> E[Validate cloned factory and score proposal]
-    E -->|Rejected, budget remains| D
+    C --> D[Migration: invoke two competing candidates]
+    D --> E[Validate each cloned factory and score candidate]
+    E -->|Both rejected, one attempt remains| D
     E -->|Valid| F[Wait for human authorization]
     F -->|Authorized| G[Sleep, transfer, install]
     G --> H[Advance index once]
     F -->|Denied or timed out| I[Stop without advancing]
-    A -.-> J[Activity channel]
+    A --> N[CPU commissioning queue]
+    N -.-> J[Activity channel]
+    A -.-> J
     B -.-> J
     C -.-> J
     D -.-> J
@@ -50,7 +52,8 @@ flowchart TD
 - [collect.ts](../src/inngest/functions/collect.ts) publishes successful batch
   validation or a terminal status for an invalid dossier.
 - [migration.ts](../src/inngest/functions/migration.ts) publishes director
-  deliberation before invocation and the outcome after actual validation/scoring.
+  deliberation before parallel invocation and the selected result. The
+  [director](../src/inngest/functions/director.ts) validates and scores each branch.
 - [factory-activity-view.ts](../src/app/factory-activity-view.ts) deduplicates
   stable activity IDs, derives departmental readiness and maps actual evidence
   to the inspector. It does not modify the factory. Status dossier reports
@@ -74,25 +77,26 @@ The inspector distinguishes:
   has not demonstrated that it was exercised.
 - **Not reached** — no related activity has been received yet.
 
-On a normal successful run, expect seven observed primitives (days 1, 3, 4,
-5, 9, 11, 12). Fail-fast is configured unless an invalid dossier or exhausted
-planning budget triggers the real error path. Concurrency, throttling,
-debounce and priority are configured, not measured by this front end.
-Expand each inspector card for its code location; use the
+With the [commissioning extension](commissioning.md), a healthy authorized
+demo can show **12/12 observed**. Independent branches are actually scored;
+the intentionally impossible BUS-first branch terminates non-retriably.
+CPU's excessive status pings and permit revisions, RAM's exclusive inventory
+audit, the urgent BUS transport permit, and the cancelled CPU reminder
+provide measured scheduling evidence. Missing evidence does not turn green.
+
+Expand each inspector card for its measurement and code location; use the
 [12-day implementation map](inngest-primitives.md) for detailed links.
-The mock rejection is an unsuccessful evaluation, not a NonRetriableError.
 
 ## Cost and deployment
 
-No provider keys, new dependency, new Inngest function, new environment
-variable or added artificial sleep. The usual two-attempt run has 12 extra
-durable Realtime publications: one dispatch, six department updates, one
-dossier, and four director updates. Publications are subject to normal SDK
-retry behavior. The bounded three-attempt path remains intact. Two separate
-Realtime subscriptions use two token requests against the existing eight-token
-session quota; public admission/start limits and the session capability are
-unchanged. Each channel keeps at most 40 recent non-lifecycle messages in the
-browser. Public reconnect behavior is unchanged.
+No new provider keys, dependencies, environment variables or public routes.
+The commissioning extension adds six registered functions and eleven
+bounded extra runs per admitted session (see [commissioning](commissioning.md)).
+The two separate Realtime subscriptions use the same two token requests
+against the existing eight-token session quota; public admission/start
+limits and the session capability are unchanged. Each channel keeps up to
+40 recent non-lifecycle messages in the browser. Public reconnect behavior
+is unchanged.
 
 No persistent transcript or simulated additional factories. The array reveal
 is a visual metaphor for the actual index change, not a claim of continuous

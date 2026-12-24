@@ -39,12 +39,12 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("Production Inngest serve route (real SDK, no cloud)", () => {
-    it("authenticates the explicit signing key and advertises five functions", async () => {
+    it("authenticates the explicit signing key and advertises eleven functions", async () => {
         const { GET } = await import("../../src/app/api/inngest/route");
         const result = await GET(signed("GET"), undefined);
         expect(result.status).toBe(200);
         expect(await result.json()).toMatchObject({
-            app_id: "iteration-industries", function_count: 5,
+            app_id: "iteration-industries", function_count: 11,
             mode: "cloud", has_event_key: true, authentication_succeeded: true
         });
         expect(cloudFetch).not.toHaveBeenCalled();
@@ -56,13 +56,15 @@ describe("Production Inngest serve route (real SDK, no cloud)", () => {
         }
         expect(cloudFetch).not.toHaveBeenCalled();
     });
-    it("returns the five named function definitions for a signed direct synchronization", async () => {
+    it("returns the eleven named function definitions for a signed direct synchronization", async () => {
         const { PUT } = await import("../../src/app/api/inngest/route");
         const result = await PUT(signed("PUT"), undefined);
         expect(result.status).toBe(200);
         const registration = await result.json();
         expect(registration.functions.map((fn: { id: string }) => fn.id).sort()).toEqual([
-            "collect-reports", "department-agent", "director-agent", "migrate-factory", "start-factory"
+            "collect-reports", "department-agent", "director-agent", "migrate-factory", "start-factory",
+            "commissioning", "commissioning-debounce", "commissioning-throttle", "commissioning-queue",
+            "commissioning-safety", "commissioning-safety-outcome"
         ].map(id => `iteration-industries-${id}`).sort());
         expect(cloudFetch).not.toHaveBeenCalled();
     });

@@ -35,6 +35,6 @@ export function mockDirectorAgent(
 
     return {
         route: ["RAM", "CPU", "BUS"],
-        reasoning: "Revised plan. Transportation must remain available."
+        reasoning: "Alternative plan. Transportation must remain available."
     };
 }

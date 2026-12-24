@@ -81,6 +81,9 @@ token but never starts uses one admission, not a start. Reservations are
 never refunded on uncertain upstream delivery. Exceeding the minute limit
 can be retried later; a consumed start cannot be reused.
 
+The [commissioning extension](commissioning.md) adds eleven bounded runs per
+admitted start. Review your start budget accordingly.
+
 These quotas constrain application-triggered Inngest work, not all Vercel,
 Redis or bandwidth usage. Anonymous visitors can deliberately consume the
 available admissions, and requests that are denied still cost some compute.
@@ -156,9 +159,11 @@ It is not necessary to run the local Inngest Dev Server on Vercel.
    syncing manually, configure the corresponding environment's event/signing
    keys and register the actual HTTPS URL
    `https://YOUR-PROJECT.vercel.app/api/inngest` in Apps/Sync.
-4. Confirm the registered app ID is `iteration-industries` and the five
+4. Confirm the registered app ID is `iteration-industries` and eleven
    functions appear: start-factory, department-agent, collect-reports,
-   director-agent, migrate-factory.
+   director-agent, migrate-factory, commissioning, commissioning-debounce,
+   commissioning-throttle, commissioning-queue, commissioning-safety and
+   commissioning-safety-outcome. Keep existing keys unchanged.
 5. If a deployment is protected, Inngest must have an approved protection
    bypass (availability depends on plan) or a reachable appropriately signed
    endpoint. Do not turn off protection on an unreviewed release to fix sync.

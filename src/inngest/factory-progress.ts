@@ -1,5 +1,6 @@
 import { realtime, staticSchema } from "inngest";
 import type { DepartmentReport, MigrationPlan } from "../agents/types";
+import type { CommissioningSample } from "./commissioning-evidence";
 import type { DialogueLine } from "../agents/personality";
 import type { FactoryState, ModuleKind } from "../factory";
 
@@ -19,6 +20,7 @@ export type FactoryProgress = {
     message: string;
     reports?: DepartmentReport[];
     attempt?: number;
+    failedFast?: boolean;
     plan?: MigrationPlan;
     moduleId?: ModuleKind;
 };
@@ -36,7 +38,8 @@ export const factoryChannel = realtime.channel({
 export type FactoryActivity = {
     id: string;
     lines: DialogueLine[];
-    stage: "dispatch" | "thinking" | "report" | "dossier" | "planning" | "evaluation";
+    stage: "dispatch" | "thinking" | "report" | "dossier" | "planning" | "evaluation" | "selection" | "commissioning";
+    commissioning?: CommissioningSample;
     report?: DepartmentReport;
     attempt?: number;
     valid?: boolean;

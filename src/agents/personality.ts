@@ -21,8 +21,9 @@ export function departmentDialogue(report: DepartmentReport): DialogueLine[] {
 
 export function planningDialogue(attempt: number): DialogueLine[] {
     return [{ speaker: "DIRECTOR", text: attempt === 1
-        ? "Excellent. A cross-departmental strategic initiative. I will now devise the perfect route."
-        : "I have taken the committee's extremely constructive criticism under advisement. Revising." }];
+        ? "I have two absolutely perfect ideas. Test the first route independently."
+        : attempt === 2 ? "Test the second route in parallel. We cannot afford to wait for the first committee."
+            : "I have taken the committee's extremely constructive criticism under advisement. Last revision." }];
 }
 
 export function planDialogue(plan: MigrationPlan, evaluation: { valid: boolean; reason: string }): DialogueLine[] {
@@ -32,7 +33,7 @@ export function planDialogue(plan: MigrationPlan, evaluation: { valid: boolean; 
         { speaker: "RAM", text: "The simulated inventory survived. I'll sign the paperwork." },
         { speaker: "BUS", text: "Finally. A plan that does not strand the factory." },
         { speaker: "CPU", text: "We have spent more time planning than computing. Can we go now?" },
-        { speaker: "CONTROL", text: "Evaluation passed. Human authorization required." }
+        { speaker: "CONTROL", text: "Evaluation passed. Eligible for director selection." }
     ];
     return [
         proposal,

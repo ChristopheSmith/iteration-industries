@@ -22,7 +22,11 @@ test("a visitor sees the real factory move and advance exactly one index", async
     await expect(page.locator('[data-day="4"]')).toHaveAttribute("data-evidence", "active");
     await expect(page.locator('[data-day="11"]')).toHaveAttribute("data-evidence", "observed");
     await expect(page.locator('[data-day="12"]')).toHaveAttribute("data-evidence", "observed");
-    await expect(page.locator('[data-day="10"]')).toHaveAttribute("data-evidence", "configured");
+    // A successful rehearsal must not authorize or transfer the real factory.
+    await expect(page.locator('[data-module][data-location="0"]')).toHaveCount(3);
+    for (const day of [2, 5, 6, 7, 8, 10]) {
+        await expect(page.locator(`[data-day="${day}"]`)).toHaveAttribute("data-evidence", "observed", { timeout: 20_000 });
+    }
     await page.locator('[data-day="12"] summary').click();
     await expect(page.locator('[data-day="12"]')).toContainText("step.score records actual");
     await page.locator('[data-day="12"] summary').click();
@@ -37,7 +41,8 @@ test("a visitor sees the real factory move and advance exactly one index", async
     await expect(page.getByText("index: 0 → 1", { exact: true })).toBeVisible();
     await expect(page.locator('[data-index="1"][data-current="true"]')).toBeVisible();
     await expect(page.locator('[data-day="5"]')).toHaveAttribute("data-evidence", "observed");
-    await expect(page.locator('[data-day="2"]')).toHaveAttribute("data-evidence", "configured");
+    await expect(page.getByText("12/12 observed", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-evidence="observed"]')).toHaveCount(12);
     await expect(page.locator('[data-module][data-location="1"]')).toHaveCount(3);
     await expect(modules).toHaveCount(3);
     await expect(page.getByRole("button", { name: "New session" })).toBeVisible();

@@ -7,13 +7,15 @@
 | CPU department | Role (event also carries state) | DepartmentReport | Reports ready |
 | RAM department | Role | DepartmentReport | Reports ready |
 | BUS department | Role | DepartmentReport | Reports ready, warns BUS leaves last |
-| Director | Attempt (event also carries dossier, state and feedback) | MigrationPlan | First route intentionally invalid, second valid |
+| Director | Attempt (event also carries dossier, state and feedback) | MigrationPlan | Two independently inspected candidate branches: first intentionally invalid, second valid |
 
 The implementations in [mock.ts](../src/agents/mock.ts) are deterministic mocks.
 They do **not** run an LLM, learn, remember previous runs, inspect state to make
 their report, or genuinely adapt to feedback yet. The workflow nevertheless
 passes state, reports and rejection feedback to the director invocation so
-a future provider can use them.
+a future provider can use them. In the current
+[competition flow](commissioning.md), both initial candidates are invoked in
+parallel; only failure of both triggers a final feedback-informed attempt.
 
 The contract types live in [types.ts](../src/agents/types.ts). The director's
 route is untrusted data: [validatePlan.ts](../src/agents/validatePlan.ts) checks
@@ -23,9 +25,9 @@ The real state does not change until authorization.
 
 ## Evaluation
 
-[migration.ts](../src/inngest/functions/migration.ts) uses `step.score()`
+[director.ts](../src/inngest/functions/director.ts) uses `step.score()`
 with the boolean `valid-migration-plan` value. The default mock path emits
-false then true. The evaluation is deterministic, not an LLM judge.
+false and true (parallel completion order may vary). The evaluation is deterministic, not an LLM judge.
 The [client](../src/inngest/client.ts) installs scoreMiddleware.
 
 Future experiment: compare independent proposals against proposals informed

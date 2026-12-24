@@ -7,6 +7,11 @@ import { collectReports } from "../../../inngest/functions/collect";
 import { directorAgent } from "../../../inngest/functions/director";
 import { migrateFactory } from "../../../inngest/functions/migration";
 
+import {
+    commissionFactory, commissioningDebounce, commissioningThrottle,
+    commissioningQueue, commissioningSafety, commissioningSafetyOutcome
+} from "../../../inngest/functions/commissioning";
+
 export const maxDuration = 60;
 
 export const { GET, POST, PUT } = serve({
@@ -16,6 +21,12 @@ export const { GET, POST, PUT } = serve({
         departmentAgent,
         collectReports,
         directorAgent,
-        migrateFactory
+        migrateFactory,
+        commissionFactory,
+        commissioningDebounce,
+        commissioningThrottle,
+        commissioningQueue,
+        commissioningSafety,
+        commissioningSafetyOutcome
     ]
 });

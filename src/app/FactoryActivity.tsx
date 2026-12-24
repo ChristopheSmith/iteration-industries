@@ -69,12 +69,13 @@ export function WorkflowInspector({ entries, history, waiting, terminal, cancell
     return (
         <section className={styles.panel} aria-label="Inngest workflow inspector">
             <div className={styles.panelTitle}><h2>12 Days of Weird Workflows</h2><span>{steps.filter(item => item.evidence === "observed").length}/12 observed</span></div>
-            <p className={styles.inspectorNote}>Real runtime evidence · configured controls may not be exercised on every run. Expand a step to see its implementation.</p>
+            <p className={styles.inspectorNote}>Live migration and disposable commissioning checks · expand a card for measured evidence and source code.</p>
             <div className={styles.primitiveGrid}>
                 {steps.map(step => (
                     <details key={step.day} className={styles.primitive} data-day={step.day} data-evidence={step.evidence}>
                         <summary><span className={styles.day}>{String(step.day).padStart(2, "0")}</span><span><b>{step.name}</b><small>{labels[step.evidence]}</small></span></summary>
                         <p>{step.detail}</p>
+                        {step.observation && <p className={styles.observation}>{step.observation}</p>}
                         {step.sources.map(source => (
                             <a className={styles.sourceLink} key={source} href={`https://github.com/ChristopheSmith/iteration-industries/blob/main/src/inngest/${source}`} target="_blank" rel="noopener noreferrer">
                                 <code>src/inngest/{source} ↗</code>
