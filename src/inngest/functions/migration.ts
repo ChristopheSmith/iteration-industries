@@ -2,8 +2,9 @@
 import { NonRetriableError } from "inngest";
 import { inngest } from "../client";
 import { directorAgent } from "./director";
+import { planDialogue, planningDialogue } from "../../agents/personality";
 import { validatePlan } from "../../agents/validatePlan";
-import { factoryChannel } from "../factory-progress";
+import { activityChannel, factoryChannel } from "../factory-progress";
 
 import {
     transferModule,
@@ -42,12 +43,18 @@ export const migrateFactory = inngest.createFunction(
             reports: event.data.reports
         });
 
+        const activity = activityChannel({ sessionId: event.data.sessionId }).activity;
+
         let acceptedRoute: ModuleKind[] | undefined;
 
         let feedback = "";
 
         // Director gets a maximum of three attempts.
         for (let attempt = 1; attempt <= 3; attempt++) {
+
+            await step.realtime.publish(`director-thinking-${attempt}`, activity, {
+                id: `planning-${attempt}`, stage: "planning", attempt, lines: planningDialogue(attempt)
+            });
 
             const plan = await step.invoke(
                 `request-plan-${attempt}`,
@@ -75,6 +82,11 @@ export const migrateFactory = inngest.createFunction(
                     value: evaluation.valid
                 }
             );
+
+            await step.realtime.publish(`director-evaluation-${attempt}`, activity, {
+                id: `evaluation-${attempt}`, stage: "evaluation", attempt, valid: evaluation.valid,
+                lines: planDialogue(plan, evaluation)
+            });
 
             if (evaluation.valid) {
                 acceptedRoute = plan.route;

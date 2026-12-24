@@ -1,3 +1,4 @@
+import { activityChannel } from "../factory-progress";
 import { inngest } from "../client";
 import { initializeFactory } from "../../factory";
 
@@ -33,5 +34,10 @@ export const startFactory = inngest.createFunction(
                 }
             }))
         );
+
+        await step.realtime.publish("dispatch-activity", activityChannel({ sessionId: event.data.sessionId }).activity, {
+            id: "dispatch", stage: "dispatch",
+            lines: [{ speaker: "CONTROL", text: "Factory initialized. Three departmental requests dispatched. Stand by for reports." }]
+        });
     }
 );

@@ -12,7 +12,8 @@
 - [factory.module.css](../src/app/factory.module.css) styles and animates the
   machinery and respects reduced motion.
 - [factory-progress.ts](../src/inngest/factory-progress.ts) defines the
-  typed status topic of a session-specific channel.
+  typed status and activity topics on separate session-specific channels. See the
+  [factory experience guide](factory-experience.md).
 
 ## Endpoints
 
@@ -22,7 +23,7 @@ exposed publicly. JSON control requests are capped at 1 KiB.
 
 | Route | Method | Data | Success |
 |---|---|---|---|
-| /api/factory/token | GET | sessionId query; production Authorization header | Realtime token for status topic only |
+| /api/factory/token | GET | sessionId query; optional stream=status or stream=activity; production Authorization header | Realtime token for one session and one channel |
 | /api/factory/start | POST | sessionId | 202 event accepted |
 | /api/factory/approve | POST | sessionId, approved boolean | 202 event accepted |
 | /api/factory/stop | POST | sessionId | 202 event accepted |
@@ -53,7 +54,9 @@ reload to obtain a new session (which consumes an additional admission).
 
 The migration publishes reports-ready, plan-rejected, waiting-approval,
 preparing, transferred, complete, stopped or failed phases with actual state.
-The browser subscribes before Start; beginning while disconnected is blocked.
+The browser subscribes to status and activity before Start. Status connection
+is required; a failed radio connection can degrade to the original status-only
+experience. Radio lifecycle messages never govern migration completion.
 Messages contain snapshots from the workflow, not a writable engine.
 
 Limitations: early upstream failures may not reach the UI; refresh starts a

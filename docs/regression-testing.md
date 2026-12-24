@@ -52,7 +52,9 @@ Browser traces may contain data from the test environment.
 | tests/website/factory-floor.test.tsx | Actual React rendering and per-module position data |
 | tests/website/factory-console.test.tsx | Visitor controls, duplicate starts, authorization/denial/stop requests, recovery, scoped token, completion and fresh session |
 | tests/api/public-demo.test.ts | Existing quota/security contracts plus custom-only credentials |
-| tests/e2e/factory.spec.ts | Real browser, real local scheduler and Realtime transport, approval and denial, CSS movement and final reveal |
+| tests/website/activity.test.ts | Agent attribution, stable ID deduplication, authoritative report precedence and honest twelve-day evidence |
+| tests/inngest/workflows.test.ts | Actual handler contracts, ordering of Realtime publications and scores, failure paths |
+| tests/e2e/factory.spec.ts | Real browser, local scheduler and both Realtime streams; dialogue, evidence, approval/denial, module movement, final reveal and mobile fit |
 
 The tests assert behavior, not CSS class names or screenshots, in order to
 allow visual designs to evolve. Preserve the semantic interaction contract
@@ -77,22 +79,15 @@ longer displays a success reveal when combined with a completion notification.
   Passing these tests is not evidence that a dependency vulnerability has been
   fixed or that all production security risks are resolved.
 
-## Future feature contracts (implement with the features)
+## Feature contracts and remaining tests
 
-The activity topic and inspector aren't implemented in v0.1.0; do not
-introduce passing tests that merely test invented mock implementations.
+The [factory experience](factory-experience.md) is implemented and tested.
+Status and activity use separate session channels. Keep both subscriptions
+authorized and never allow dialogue or a completed department run to modify
+the authoritative engine state. The inspector must continue distinguishing
+scheduler configuration from observed operations.
 
-When adding them:
-- Publish/subscribe to both topics with session-scoped authorization.
-- Assert department attribution, message ordering/deduplication, and rendering.
-- Keep authoritative state and reports independently of the bounded dialogue
-  history; prove delayed dialogue cannot undo module movement.
-- Test the inspector against observed notifications: scoring, waiting,
-  cancellation, batching and plan invocation; distinguish scheduler
-  configuration from behavior actually observed.
-- Expand end-to-end scenarios for cancellation during an active migration,
-  concurrent visitor isolation, reconnects, and quota exhaustion using an
-  isolated staging environment.
-
-No code or tests here perform real LLM inference, continuous migrations,
-production Redis calls, or production workflow execution.
+Future end-to-end scenarios include cancellation during active movement,
+concurrent visitor isolation, reconnects, and quota exhaustion using isolated
+staging services. No code or tests here perform real LLM inference, continuous
+migrations, production Redis calls, or production workflow execution.

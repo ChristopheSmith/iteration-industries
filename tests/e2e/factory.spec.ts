@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("a visitor sees the real factory move and advance exactly one index", async ({ page }) => {
+test("a visitor sees the real factory move and advance exactly one index", async ({ page }, testInfo) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Factory operations" })).toBeVisible();
     await expect(page.getByText("LIVE CONNECTION", { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -10,9 +10,23 @@ test("a visitor sees the real factory move and advance exactly one index", async
     const ram = page.locator('[data-module="RAM"]');
     const initialX = (await ram.boundingBox())!.x;
 
+    await expect(page.getByText("● LIVE", { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Start factory" }).click();
+    const radio = page.getByRole("list", { name: "Agent conversation" });
+    await expect(radio).toContainText(/Inspecting the transport system|Transport is available/, { timeout: 40_000 });
+    await expect(page.getByText("3/3 reports")).toBeVisible({ timeout: 65_000 });
     await expect(page.getByRole("button", { name: "Authorize" })).toBeVisible({ timeout: 65_000 });
     await expect(page.getByText("MISSION ACCOMPLISHED")).toHaveCount(0);
+    await expect(radio).toContainText("If I leave first, who exactly is moving the rest of you?");
+    await expect(radio).toContainText("Evaluation passed. Human authorization required.");
+    await expect(page.locator('[data-day="4"]')).toHaveAttribute("data-evidence", "active");
+    await expect(page.locator('[data-day="11"]')).toHaveAttribute("data-evidence", "observed");
+    await expect(page.locator('[data-day="12"]')).toHaveAttribute("data-evidence", "observed");
+    await expect(page.locator('[data-day="10"]')).toHaveAttribute("data-evidence", "configured");
+    await page.locator('[data-day="12"] summary').click();
+    await expect(page.locator('[data-day="12"]')).toContainText("step.score records actual");
+    await page.locator('[data-day="12"] summary').click();
+    if (process.env.FACTORY_CAPTURE_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("approval.png"), fullPage: true });
     await page.getByRole("button", { name: "Authorize" }).click();
 
     await expect(ram).toHaveAttribute("data-location", "1", { timeout: 40_000 });
@@ -21,9 +35,13 @@ test("a visitor sees the real factory move and advance exactly one index", async
     await expect.poll(async () => (await ram.boundingBox())!.x).toBeGreaterThan(initialX + 20);
     await expect(page.getByText("MISSION ACCOMPLISHED")).toBeVisible({ timeout: 45_000 });
     await expect(page.getByText("index: 0 → 1", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-index="1"][data-current="true"]')).toBeVisible();
+    await expect(page.locator('[data-day="5"]')).toHaveAttribute("data-evidence", "observed");
+    await expect(page.locator('[data-day="2"]')).toHaveAttribute("data-evidence", "configured");
     await expect(page.locator('[data-module][data-location="1"]')).toHaveCount(3);
     await expect(modules).toHaveCount(3);
     await expect(page.getByRole("button", { name: "New session" })).toBeVisible();
+    if (process.env.FACTORY_CAPTURE_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("revealed.png"), fullPage: true, animations: "disabled" });
 });
 
 test("a visitor can deny migration without any module moving or index reveal", async ({ page }) => {
@@ -35,5 +53,18 @@ test("a visitor can deny migration without any module moving or index reveal", a
     await expect(page.getByRole("button", { name: "New session" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("Authorization denied.", { exact: true }).first()).toBeVisible();
     await expect(page.locator('[data-module][data-location="0"]')).toHaveCount(3);
+    await expect(page.getByText("MISSION ACCOMPLISHED")).toHaveCount(0);
+});
+
+
+test("mobile console fits the viewport without exposing the punchline", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Factory operations" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start factory" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Department radio" })).toBeVisible();
+    await expect(page.locator("[data-day]")).toHaveCount(12);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    if (process.env.FACTORY_CAPTURE_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("mobile.png"), fullPage: true });
     await expect(page.getByText("MISSION ACCOMPLISHED")).toHaveCount(0);
 });

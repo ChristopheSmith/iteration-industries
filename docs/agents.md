@@ -34,17 +34,13 @@ counts to variants. If implementing Inngest experiment APIs, use
 [group.experiment and score attribution](https://www.inngest.com/docs/agent-evals/experiments);
 a simple score does not itself constitute an A/B experiment.
 
-## Conversation view (planned)
+## Conversation view
 
-Project actual departmental messages, director route/reasoning, validator
-rejections, user decisions and resulting state as a timeline. Current
-Realtime snapshots already include these actual report and plan objects;
-present them as communications rather than inventing a separate transcript.
-
-A future AgentMessage can contain: sessionId, generation, stable message ID,
-sender, recipient, kind, message, and optional timestamp. Only publish what
-was actually exchanged or a clearly labelled presentation of a deterministic
-mock output. Do not pretend mocked text is a real LLM conversation.
+The [factory experience guide](factory-experience.md) describes the scripted
+department personalities and live radio channel. Dialogue is deterministically
+generated from real workflow checkpoints and validation results, not LLM
+inference or a persistent transcript. The persona is separate from the provider:
+the mock still returns the same report and the same route as before.
 
 ## Provider abstraction (planned)
 

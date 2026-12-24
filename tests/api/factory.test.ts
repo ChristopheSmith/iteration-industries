@@ -73,6 +73,20 @@ describe("Local factory HTTP controls", () => {
         });
     });
 
+    it("issues a separate, session-scoped radio token", async () => {
+        const response = await token(new Request(`http://localhost/api/factory/token?sessionId=${sessionId}&stream=activity`));
+        expect(response.status).toBe(200);
+        expect(getToken).toHaveBeenCalledWith(expect.anything(), {
+            channel: expect.objectContaining({ name: `factory-activity:${sessionId}` }),
+            topics: ["activity"]
+        });
+    });
+
+    it("rejects an arbitrary stream before creating a token", async () => {
+        expect((await token(new Request(`http://localhost/api/factory/token?sessionId=${sessionId}&stream=arbitrary`))).status).toBe(400);
+        expect(getToken).not.toHaveBeenCalled();
+    });
+
     it("rejects invalid subscription IDs", async () => {
         expect((await token(new Request("http://localhost/api/factory/token?sessionId=no"))).status).toBe(400);
         expect(getToken).not.toHaveBeenCalled();

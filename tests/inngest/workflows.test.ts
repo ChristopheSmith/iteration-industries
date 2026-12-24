@@ -11,7 +11,7 @@ import { initializeFactory, type FactoryState, type ModuleKind } from "../../src
 import { readMemory, writeMemory } from "../../src/modules/ram";
 import { mockDepartmentAgent, mockDirectorAgent } from "../../src/agents/mock";
 import type { DepartmentReport, MigrationPlan } from "../../src/agents/types";
-import type { FactoryProgress } from "../../src/inngest/factory-progress";
+import type { FactoryActivity, FactoryProgress } from "../../src/inngest/factory-progress";
 
 vi.mock("../../src/inngest/client", () => ({
     inngest: {
@@ -44,6 +44,18 @@ function capture(fn: unknown): Handler {
     return fn as Handler;
 }
 
+function statusPublications(step: ReturnType<typeof fakeSteps>): FactoryProgress[] {
+    return step.realtime.publish.mock.calls
+        .filter(([, topic]) => (topic as { topic: string }).topic === "status")
+        .map(([, , data]) => data as FactoryProgress);
+}
+
+function activities(step: ReturnType<typeof fakeSteps>): FactoryActivity[] {
+    return step.realtime.publish.mock.calls
+        .filter(([, topic]) => (topic as { topic: string }).topic === "activity")
+        .map(([, , data]) => data as FactoryActivity);
+}
+
 function fakeSteps(options: {
     approval?: { data: { approved: boolean } } | null;
     proposal?: (attempt: number) => MigrationPlan;
@@ -60,7 +72,7 @@ function fakeSteps(options: {
         ),
         sleep: vi.fn(async (_id: string, _duration: string) => undefined),
         realtime: {
-            publish: vi.fn(async (_id: string, _topic: unknown, data: FactoryProgress) => data)
+            publish: vi.fn(async (_id: string, _topic: unknown, data: FactoryProgress | FactoryActivity) => data)
         }
     };
 }
@@ -77,6 +89,9 @@ describe("Factory orchestration contracts", () => {
                 data: { sessionId, state: initializeFactory(), role }
             }))
         );
+        expect(activities(step)).toMatchObject([{ id: "dispatch", stage: "dispatch" }]);
+        expect(step.sendEvent.mock.invocationCallOrder[0]).toBeLessThan(step.realtime.publish.mock.invocationCallOrder[0]);
+        expect(statusPublications(step)).toEqual([]);
     });
 
     it.each(roles)("department %s returns a report scoped to the session", async role => {
@@ -88,6 +103,14 @@ describe("Factory orchestration contracts", () => {
             name: "factory/department.completed",
             data: { sessionId, state, report }
         });
+        expect(activities(step)).toMatchObject([
+            { id: `thinking-${role}`, stage: "thinking", lines: [{ speaker: role }] },
+            { id: `report-${role}`, stage: "report", report, lines: [{ speaker: role }] }
+        ]);
+        expect(step.realtime.publish.mock.invocationCallOrder[0]).toBeLessThan(step.run.mock.invocationCallOrder[0]);
+        expect(step.sendEvent.mock.invocationCallOrder[0]).toBeLessThan(step.realtime.publish.mock.invocationCallOrder[1]);
+        expect(step.realtime.publish.mock.calls.every(([, topic]) => (topic as { channel: string }).channel === `factory-activity:${sessionId}`)).toBe(true);
+        expect(statusPublications(step)).toEqual([]);
     });
 
     function dossier(items: DepartmentReport[]) {
@@ -102,6 +125,7 @@ describe("Factory orchestration contracts", () => {
             name: "factory/reports.ready",
             data: { sessionId, state: initializeFactory(), reports: items }
         });
+        expect(activities(step)).toMatchObject([{ stage: "dossier" }]);
     });
 
     it.each([
@@ -112,6 +136,8 @@ describe("Factory orchestration contracts", () => {
         const step = fakeSteps();
         await expect(capture(collectReports).handler({ events: dossier(items), step })).rejects.toBeInstanceOf(NonRetriableError);
         expect(step.sendEvent).not.toHaveBeenCalled();
+        expect(statusPublications(step)).toMatchObject([{ phase: "failed", state: initializeFactory(), reports: items }]);
+        expect(activities(step)).toEqual([]);
     });
 
     it.each([1, 2])("director returns the proposal for attempt %d", async attempt => {
@@ -152,7 +178,7 @@ describe("Migration handler", () => {
         expect(step.sleep.mock.calls).toEqual([
             ["prepare-machinery", "2s"], ["install-RAM", "2s"], ["install-CPU", "2s"], ["install-BUS", "2s"]
         ]);
-        const progress = step.realtime.publish.mock.calls.map(([, , data]) => data);
+        const progress = statusPublications(step);
         expect(progress.map(item => item.phase)).toEqual([
             "reports-ready", "plan-rejected", "waiting-approval", "preparing", "transferred", "transferred", "transferred", "complete"
         ]);
@@ -167,6 +193,18 @@ describe("Migration handler", () => {
         expect(final.modules.every(m => m.location === 1)).toBe(true);
         expect(readMemory(final, 1, "identity")).toBe("original");
         expect(state).toEqual(before);
+        const radio = activities(step);
+        expect(radio.map(item => [item.stage, item.attempt, item.valid])).toEqual([
+            ["planning", 1, undefined], ["evaluation", 1, false],
+            ["planning", 2, undefined], ["evaluation", 2, true]
+        ]);
+        expect(radio[1].lines.map(line => line.speaker)).toEqual(["DIRECTOR", "CONTROL", "BUS", "RAM", "CPU"]);
+        expect(radio[1].lines[1].text).toMatch(/BUS cannot leave/);
+        expect(radio[3].lines.at(-1)?.text).toMatch(/authorization required/i);
+        const scoreCalls = step.score.mock.invocationCallOrder;
+        expect(scoreCalls[0]).toBeLessThan(step.realtime.publish.mock.invocationCallOrder[
+            step.realtime.publish.mock.calls.findIndex(([id]) => id === "director-evaluation-1")
+        ]);
     });
 
     it("does not request another plan if the first is valid", async () => {
@@ -174,6 +212,8 @@ describe("Migration handler", () => {
         await run(step);
         expect(step.invoke).toHaveBeenCalledTimes(1);
         expect(step.score.mock.calls.map(([, score]) => score.value)).toEqual([true]);
+        expect(activities(step).map(item => item.stage)).toEqual(["planning", "evaluation"]);
+        expect(activities(step).at(-1)?.valid).toBe(true);
     });
 
     it("exhausts only three attempts if all plans are invalid, without waiting or transferring", async () => {
@@ -184,7 +224,8 @@ describe("Migration handler", () => {
         expect(step.waitForEvent).not.toHaveBeenCalled();
         expect(step.sleep).not.toHaveBeenCalled();
         expect(step.run.mock.calls.map(([id]) => id)).toEqual(["validate-plan-1", "validate-plan-2", "validate-plan-3"]);
-        expect(step.realtime.publish.mock.calls.at(-1)?.[2].phase).toBe("failed");
+        expect(statusPublications(step).at(-1)?.phase).toBe("failed");
+        expect(activities(step).filter(item => item.stage === "evaluation").map(item => item.valid)).toEqual([false, false, false]);
     });
 
     it.each([
@@ -196,6 +237,6 @@ describe("Migration handler", () => {
         expect(await run(step, state)).toEqual({ status: "stopped", state });
         expect(step.run.mock.calls.map(([id]) => id)).toEqual(["validate-plan-1", "validate-plan-2"]);
         expect(step.sleep).not.toHaveBeenCalled();
-        expect(step.realtime.publish.mock.calls.at(-1)?.[2].phase).toBe("stopped");
+        expect(statusPublications(step).at(-1)?.phase).toBe("stopped");
     });
 });

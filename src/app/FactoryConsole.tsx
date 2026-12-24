@@ -1,19 +1,19 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRealtime, type ClientSubscriptionToken } from "inngest/react";
-import type { ModuleKind } from "../factory";
-import { factoryChannel } from "../inngest/factory-progress";
+import { activityChannel, factoryChannel } from "../inngest/factory-progress";
 import FactoryFloor from "./FactoryFloor";
+import { RadioRoom, WorkflowInspector, IndexReveal } from "./FactoryActivity";
+import { deriveActivity } from "./factory-activity-view";
 import { deriveFactoryView } from "./factory-view-state";
 import styles from "./factory.module.css";
 
-const modules: ModuleKind[] = ["CPU", "RAM", "BUS"];
-
 export default function FactoryConsole({ sessionId, capability }: { sessionId: string; capability?: string }) {
     const channel = useMemo(() => factoryChannel({ sessionId }), [sessionId]);
-    const getToken = useCallback(async (): Promise<ClientSubscriptionToken> => {
-        const response = await fetch(`/api/factory/token?sessionId=${sessionId}`, {
+    const radio = useMemo(() => activityChannel({ sessionId }), [sessionId]);
+    const fetchToken = useCallback(async (stream: "status" | "activity"): Promise<ClientSubscriptionToken> => {
+        const response = await fetch(`/api/factory/token?sessionId=${sessionId}${stream === "activity" ? "&stream=activity" : ""}`, {
             cache: "no-store",
             headers: capability ? { Authorization: `Bearer ${capability}` } : {}
         });
@@ -21,6 +21,18 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
         return response.json();
     }, [sessionId, capability]);
 
+    const getToken = useCallback(() => fetchToken("status"), [fetchToken]);
+    const getActivityToken = useCallback(() => fetchToken("activity"), [fetchToken]);
+
+    const radioStream = useRealtime({
+        channel: radio,
+        topics: ["activity"] as const,
+        token: getActivityToken,
+        pauseOnHidden: false,
+        reconnect: !capability,
+        autoCloseOnTerminal: false,
+        historyLimit: 40
+    });
     const { connectionStatus, runStatus, messages, error } = useRealtime({
         channel,
         topics: ["status"] as const,
@@ -37,10 +49,24 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
     const requestInFlight = useRef(false);
     const {
         history, latest, state, complete, terminal, connected,
-        waiting, stoppingAllowed, reports, visibleNotice, status
+        waiting, stoppingAllowed, visibleNotice, status
     } = deriveFactoryView({
         messages: messages.all, connectionStatus, runStatus, started, notice
     });
+
+    const activity = deriveActivity(radioStream.messages.all, history);
+    const radioConnected = radioStream.connectionStatus === "open";
+    // Do not dispatch before both subscriptions have had a chance to connect.
+    // If the optional radio fails, core controls still work.
+    const radioReady = radioConnected || radioStream.connectionStatus === "closed" || Boolean(radioStream.error);
+
+    const revealRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (complete) {
+            const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+            revealRef.current?.scrollIntoView?.({ behavior: reduced ? "instant" : "smooth", block: "nearest" });
+        }
+    }, [complete]);
 
     async function send(action: "start" | "approve" | "stop", approved?: boolean) {
         if (requestInFlight.current) return;
@@ -84,7 +110,7 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
                 </div>
                 <div className={styles.commands}>
                     {!started && !latest && (
-                        <button disabled={!connected || pending} onClick={() => send("start")}>
+                        <button disabled={!connected || !radioReady || pending} onClick={() => send("start")}>
                             {pending ? "Starting…" : "Start factory"}
                         </button>
                     )}
@@ -108,26 +134,15 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
             </div>
             <div className={styles.panels}>
                 <section className={styles.panel}>
-                    <div className={styles.panelTitle}>ASSEMBLY FLOOR</div>
-                    <FactoryFloor state={state} complete={complete} />
+                    <div className={styles.panelTitle}><h2>Assembly floor</h2><span>{state.modules.filter(module => module.location === (complete ? state.index : state.index + 1)).length}/3 delivered</span></div>
+                    <FactoryFloor state={state} complete={complete} active={started && !terminal} phase={latest?.phase} />
                 </section>
-                <aside className={styles.panel}>
-                    <div className={styles.panelTitle}>DEPARTMENTAL REPORTS</div>
-                    <ul className={styles.reports}>
-                        {modules.map(role => {
-                            const report = reports?.find(item => item.role === role);
-                            return (
-                                <li key={role}>
-                                    <b>{role}</b><span data-ready={report?.ready}>{report ? (report.ready ? "READY" : "NOT READY") : "PENDING"}</span>
-                                    <p>{report?.message ?? "Awaiting dossier"}</p>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </aside>
+                <RadioRoom activity={activity} latest={latest} started={started} terminal={terminal} connected={radioConnected} />
             </div>
+            {complete && <div ref={revealRef}><IndexReveal index={state.index} /></div>}
+            <WorkflowInspector entries={activity.entries} history={history} waiting={waiting} terminal={terminal} cancelled={runStatus === "cancelled"} />
             <section className={styles.panel}>
-                <div className={styles.panelTitle}>OPERATIONS LOG</div>
+                <div className={styles.panelTitle}><h2>Operations log</h2></div>
                 <ol className={styles.log} aria-live="polite">
                     {history.length === 0 && <li>No activity recorded.</li>}
                     {history.map((entry, index) => (
@@ -143,13 +158,6 @@ export default function FactoryConsole({ sessionId, capability }: { sessionId: s
                     ))}
                 </ol>
             </section>
-            {complete && (
-                <section className={styles.reveal} aria-live="polite">
-                    <span>MISSION ACCOMPLISHED</span>
-                    <code>index: {state.index - 1} → {state.index}</code>
-                    <p>Three departments. One director. One integer increment.</p>
-                </section>
-            )}
         </main>
     );
 }

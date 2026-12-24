@@ -61,6 +61,46 @@ describe("Factory visitor controls", () => {
             { cache: "no-store", headers: { Authorization: `Bearer ${capability}` } }
         );
     });
+    it("isolates radio activity and lifecycle from the authoritative migration", async () => {
+        const radio = {
+            connectionStatus: "open", runStatus: "failed",
+            messages: { all: [
+                { kind: "data", topic: "activity", data: {
+                    id: "thinking-BUS", stage: "thinking", lines: [{ speaker: "BUS", text: "Checking the conveyor." }]
+                } },
+                { kind: "data", topic: "activity", data: {
+                    id: "report-RAM", stage: "report", lines: [{ speaker: "RAM", text: "Inventory secured." }],
+                    report: { role: "RAM", ready: true, message: "Ready" }
+                } }
+            ] }
+        };
+        useRealtime.mockImplementation(args => args.topics[0] === "activity" ? radio : {
+            connectionStatus: "open", runStatus: "running", messages: { all: [status(progress("waiting-approval"))] }
+        });
+        const { container } = render(consoleElement());
+        expect(screen.getByText("Checking the conveyor.")).toBeTruthy();
+        expect(screen.getByText("Inventory secured.")).toBeTruthy();
+        expect(screen.getByText("1/3 reports")).toBeTruthy();
+        expect(button("Authorize")).toBeTruthy();
+        expect(screen.queryByText(/Workflow failed/)).toBeNull();
+        expect(screen.queryByText("MISSION ACCOMPLISHED")).toBeNull();
+        expect(container.querySelector('[data-day="4"]')?.getAttribute("data-evidence")).toBe("active");
+        expect(container.querySelector('[data-day="10"]')?.getAttribute("data-evidence")).toBe("configured");
+        const args = useRealtime.mock.calls.find(([arg]) => arg.topics[0] === "activity")![0];
+        expect(args.channel.name).toBe(`factory-activity:${sessionId}`);
+        await args.token();
+        expect(fetchMock).toHaveBeenCalledWith(`/api/factory/token?sessionId=${sessionId}&stream=activity`, {
+            cache: "no-store", headers: { Authorization: `Bearer ${capability}` }
+        });
+    });
+    it("allows core controls if the optional radio connection fails", () => {
+        useRealtime.mockImplementation(args => args.topics[0] === "activity" ? {
+            connectionStatus: "closed", messages: { all: [] }, error: new Error("Radio unavailable")
+        } : { connectionStatus: "open", messages: { all: [] } });
+        render(consoleElement());
+        expect(button("Start factory").disabled).toBe(false);
+        expect(screen.getByText("○ OFFLINE")).toBeTruthy();
+    });
     it("sends only one start during repeated clicks while the request is pending", async () => {
         let finish!: (value: Response) => void;
         fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -127,12 +167,15 @@ describe("Factory visitor controls", () => {
     });
     it("renders the actual reconstruction and index reveal only after completion", () => {
         withPhase("transferred", ramMoved);
-        const { rerender } = render(consoleElement());
+        const { rerender, container } = render(consoleElement());
         expect(screen.queryByText("MISSION ACCOMPLISHED")).toBeNull();
+        expect(container.querySelector("[data-current]")).toBeNull();
         withPhase("complete", reconstructed);
         rerender(consoleElement());
         expect(screen.getByText("MISSION ACCOMPLISHED")).toBeTruthy();
         expect(screen.getByText("index: 0 → 1")).toBeTruthy();
+        expect(container.querySelector('[data-index="1"][data-current="true"]')).toBeTruthy();
+        expect(screen.getByText(/You.re not the factory manager/)).toBeTruthy();
         expect(button("New session")).toBeTruthy();
     });
     it("a fresh visitor session does not inherit the prior completion", () => {

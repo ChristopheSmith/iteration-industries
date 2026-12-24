@@ -26,8 +26,8 @@ function post(body: object, authorization?: string) {
     });
 }
 
-function subscribe(id: string, authorization?: string) {
-    return new Request(`https://example.test/api/factory/token?sessionId=${id}`, {
+function subscribe(id: string, authorization?: string, stream = "status") {
+    return new Request(`https://example.test/api/factory/token?sessionId=${id}&stream=${stream}`, {
         headers: authorization ? { Authorization: authorization } : {}
     });
 }
@@ -133,6 +133,22 @@ describe("Production admission routes", () => {
             channel: expect.objectContaining({ name: `factory:${session}` }),
             topics: ["status"]
         });
+    });
+
+    it("applies the same capability check and token quota to activity", async () => {
+        expect((await token(subscribe(other, bearer(), "activity"))).status).toBe(401);
+        expect((await token(subscribe(session, undefined, "activity"))).status).toBe(401);
+        expect(redis).not.toHaveBeenCalled();
+        expect((await token(subscribe(session, bearer(), "activity"))).status).toBe(200);
+        expect(getToken).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+            channel: expect.objectContaining({ name: `factory-activity:${session}` }),
+            topics: ["activity"]
+        });
+        const command = JSON.parse(redis.mock.calls[0][1].body as string);
+        expect(command.slice(7)).toEqual(["token", 150, 50, 2, 960, 8]);
+        redis.mockResolvedValueOnce(Response.json({ result: -2 }));
+        expect((await token(subscribe(session, bearer(), "activity"))).status).toBe(429);
+        expect(getToken).toHaveBeenCalledTimes(1);
     });
 
     it("only sends an event after a successful quota reservation", async () => {

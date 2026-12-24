@@ -1,11 +1,16 @@
 import { getClientSubscriptionToken } from "inngest/react";
 import { inngest } from "../../../../inngest/client";
-import { factoryChannel } from "../../../../inngest/factory-progress";
+import { activityChannel, factoryChannel } from "../../../../inngest/factory-progress";
 import { isSessionId } from "../control";
 import { authorizeDemoAction } from "../../../../server/public-demo";
 
 export async function GET(request: Request) {
-    const sessionId = new URL(request.url).searchParams.get("sessionId");
+    const query = new URL(request.url).searchParams;
+    const sessionId = query.get("sessionId");
+    const stream = query.get("stream") ?? "status";
+    if (stream !== "status" && stream !== "activity") {
+        return Response.json({ error: "Invalid stream." }, { status: 400 });
+    }
     if (!isSessionId(sessionId)) {
         return Response.json({ error: "Invalid session ID." }, { status: 400 });
     }
@@ -14,10 +19,9 @@ export async function GET(request: Request) {
     if (forbidden) return forbidden;
 
     try {
-        const token = await getClientSubscriptionToken(inngest, {
-            channel: factoryChannel({ sessionId }),
-            topics: ["status"]
-        });
+        const token = stream === "activity"
+            ? await getClientSubscriptionToken(inngest, { channel: activityChannel({ sessionId }), topics: ["activity"] })
+            : await getClientSubscriptionToken(inngest, { channel: factoryChannel({ sessionId }), topics: ["status"] });
         return Response.json(token, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
         if (process.env.NODE_ENV === "development") console.error("Unable to create subscription token", error);

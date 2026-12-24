@@ -25,6 +25,8 @@ This table describes the actual implemented call sites, not a wish list.
 Realtime is an extra feature, not a replacement for any of the twelve days:
 [factory-progress.ts](../src/inngest/factory-progress.ts) defines the channel
 and [migration.ts](../src/inngest/functions/migration.ts) publishes snapshots.
+The [live inspector](factory-experience.md) shows actual evidence in the browser
+without claiming scheduling constraints were exercised on every run.
 
 ## Evidence and limitations
 

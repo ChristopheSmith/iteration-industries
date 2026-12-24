@@ -46,12 +46,6 @@
 .machineName { font-weight: 800; font-size: 20px; }
 .machineName i { background: #b2d7a6; }
 .machine small { font-size: 10px; color: var(--ink); display: block; margin-top: 4px; }
-.reports { padding: 0 16px; list-style: none; margin: 0; }
-.reports li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 18px 0; gap: 8px; border-bottom: 1px solid var(--border); }
-.reports li:last-child { border: 0; }
-.reports span { color: var(--muted); font-size: 10px; }
-.reports span[data-ready="true"] { color: #90d59c; }
-.reports p { flex-basis: 100%; color: var(--muted); font-size: 12px; line-height: 1.5; margin: 0; }
 .log { padding: 0 17px 10px; list-style: none; margin: 0; max-height: 280px; overflow-y: auto; }
 .log li { border-bottom: 1px solid var(--border); padding: 14px 0; display: flex; gap: 12px; font-size: 12px; line-height: 1.5; }
 .log li:last-child { border: 0; }
@@ -63,3 +57,127 @@
 .reveal p { font-size: 12px; margin-bottom: 0; }
 @media (max-width: 760px) { .panels { grid-template-columns: 1fr; } .machine { padding: 8px; } .machine small { font-size: 9px; } }
 @media (prefers-reduced-motion: reduce) { .machine { transition: none; } }
+
+/* The assembly diagram follows state; the radio is narrative only. */
+.console {
+    --ink: #eaf0e8;
+    --muted: #a4b1a9;
+    --border: #394e47;
+    --panel: #182b27;
+    --accent: #f0c86c;
+    padding: clamp(16px, 3vw, 44px) max(clamp(16px, 3vw, 44px), calc((100vw - 1520px) / 2));
+    background: radial-gradient(ellipse at top left,#243c34 0, #101b19 48%);
+}
+.header { border-top: 3px solid var(--accent); padding-top: 14px; }
+.intro { padding: 24px 0 18px; }
+.intro h1 { font-size: clamp(30px, 4vw, 50px); font-weight: 750; }
+.status { margin-bottom: 16px; min-height: 48px; }
+.panels { grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); align-items: stretch; }
+.panel { border-radius: 7px; box-shadow: 0 12px 30px #07110e40; }
+.panel + .panel { margin-top: 16px; }
+.panels .panel + .panel { margin-top: 0; }
+.panelTitle { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #14221f; letter-spacing: .04em; }
+.panelTitle h2 { font: 650 14px/1.3 system-ui, sans-serif; color: var(--ink); margin: 0; }
+.panelTitle > span { text-align: right; font-size: 10px; }
+.floor { min-height: 355px; padding: 20px 20px 14px; background-color: #1d302b; }
+.bayLabels { font-weight: 750; }
+.bayLabels span { letter-spacing: .09em; font-weight: 400; }
+.track { height: 82px; margin-bottom: 12px; }
+.sourceBay, .destination { position: absolute; width: 44%; height: 100%; border: 1px dashed #71887a; border-radius: 5px; }
+.sourceBay { left: 0; background: #0f211c70; }
+.destination { background: #0d201a60; }
+.rail { height: 26px; top: 27px; border-block: 3px solid #819183; background: repeating-linear-gradient(90deg,#4e6157 0 5px,#1b2923 5px 14px); }
+.trackArrow { position: absolute; left: 47%; top: 23px; color: var(--accent); font-size: 25px; font-weight: 800; opacity: .6; }
+.floor[data-moving="true"] .rail { animation: belt 850ms linear infinite; }
+.floor[data-moving="true"] .trackArrow { animation: signal 1.2s ease-in-out infinite; }
+@keyframes belt { to { background-position: 14px 0; } }
+@keyframes signal { 50% { opacity: .3; } }
+.machine { width: 44%; height: 74px; border-radius: 5px; box-shadow: 0 5px 0 #0b1613, inset 0 0 0 3px #ffffff0b; padding: 11px 9px 8px; }
+.machine.moved { left: 56%; }
+.machineName, .machine small { position: relative; z-index: 1; }
+.machineName { font-size: clamp(17px, 2vw, 22px); }
+.machine small { max-width: 77%; font-size: 10px; }
+.machineHardware { position: absolute; right: 7px; top: 9px; bottom: 9px; width: 20%; display: grid; gap: 4px; grid-template-rows: repeat(4, 1fr); }
+.machineHardware i { display: block; background: #18221a80; border: 1px solid #dbdfc438; border-radius: 2px; box-shadow: inset 0 2px 1px #0006; }
+.RAM .machineHardware i { background: repeating-linear-gradient(90deg,#1b2b22 0 6px,#6ca795 6px 8px); }
+.BUS .machineHardware i { border-radius: 9px; background: repeating-linear-gradient(90deg,#191e1c 0 3px,#ab9673 3px 5px); }
+.floorFooter { border-top: 1px solid #566b60; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-top: 10px; color: var(--muted); font-size: 10px; }
+.floor[data-moving="true"] .floorFooter span:first-child { color: var(--accent); }
+.radioLabel[data-live="true"] { color: #9ce1ab; }
+.radioMeta { padding: 10px 13px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 10px; }
+.radioMeta b { color: var(--ink); }
+.agentRoster { padding: 0 12px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.agentCard { --agent: #a7b5ab; min-width: 0; display: flex; gap: 7px; align-items: center; background: #0d1f1b; border: 1px solid var(--border); border-radius: 4px; padding: 7px; }
+.console [data-role="CPU"] { --agent: #f0c86c; }
+.console [data-role="RAM"] { --agent: #97d7c4; }
+.console [data-role="BUS"] { --agent: #e3ad89; }
+.console [data-role="DIRECTOR"] { --agent: #c5b6f1; }
+.console [data-role="CONTROL"] { --agent: #b4c4b8; }
+.agentIcon { width: 29px; height: 29px; flex: 0 0 29px; display: grid; place-items: center; border: 1px solid var(--agent); border-radius: 4px; color: var(--agent); font-size: 22px; }
+.agentCard div { min-width: 0; }
+.agentCard b { display: block; color: var(--agent); font-size: 11px; }
+.agentCard small { display: block; overflow-wrap: anywhere; color: var(--muted); font: 10px/1.2 system-ui,sans-serif; }
+.agentState { font-size: 9px; color: var(--muted); margin-left: auto; text-align: right; }
+.agentCard[data-thinking="true"] { border-color: var(--agent); }
+.agentCard[data-thinking="true"] .agentState { color: var(--agent); animation: signal 1.2s infinite; }
+.radioWaiting { color: var(--accent); padding: 6px 13px 10px; font-size: 11px; display: flex; align-items: center; gap: 7px; }
+.batchMeter { display: flex; gap: 3px; flex-shrink: 0; }
+.batchMeter i { width: 9px; height: 12px; border: 1px solid var(--accent); border-radius: 2px; background: transparent; }
+.batchMeter i[data-filled="true"] { background: var(--accent); }
+.batchMeter i[data-filled="false"] { animation: signal 1.5s infinite; }
+.transmissions { max-height: 255px; min-height: 185px; overflow: auto; padding: 0 12px 8px; margin: 0; list-style: none; scrollbar-color: #4e665a #12231e; }
+.radioEmpty { color: var(--muted); border: 1px dashed var(--border); padding: 22px 12px; font-size: 12px; line-height: 1.5; }
+.transmission { border-top: 1px solid var(--border); padding: 4px 0; animation: radioIn .24s ease-out; }
+@keyframes radioIn { from { opacity: .3; transform: translateY(-4px); } }
+.attempt { display: flex; gap: 10px; align-items: center; justify-content: space-between; font-size: 10px; padding: 7px 3px; color: var(--muted); }
+.attempt span { color: #f2ab91; }
+.attempt span[data-valid="true"] { color: #9be5a3; }
+.dialogue { display: grid; grid-template-columns: 64px 1fr; gap: 6px; padding: 5px 3px; }
+.dialogue b { font-size: 10px; color: var(--agent); padding-top: 2px; }
+.dialogue p { margin: 0; font: 13px/1.4 system-ui, sans-serif; overflow-wrap: anywhere; }
+.inspectorNote { margin: 13px 16px 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
+.primitiveGrid { padding: 12px; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px; align-items: start; }
+.primitive { border: 1px solid var(--border); border-radius: 4px; background: #11231e; min-width: 0; }
+.primitive summary { display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; padding: 9px; min-height: 55px; }
+.primitive summary::-webkit-details-marker { display: none; }
+.primitive summary::after { content: "+"; color: var(--muted); margin-left: auto; }
+.primitive[open] summary::after { content: "−"; }
+.primitive summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.day { font-size: 14px; font-weight: 700; display: grid; place-items: center; color: var(--muted); border: 1px solid var(--border); width: 30px; height: 30px; border-radius: 3px; flex-shrink: 0; }
+.primitive b { display: block; font: 650 12px/1.3 system-ui,sans-serif; }
+.primitive small { display: block; color: var(--muted); font-size: 9px; margin-top: 4px; }
+.primitive[data-evidence="active"] { border-color: var(--accent); }
+.primitive[data-evidence="active"] .day, .primitive[data-evidence="active"] small { color: var(--accent); }
+.primitive[data-evidence="observed"] .day { background: #396347; color: white; border-color: #8cce99; }
+.primitive[data-evidence="observed"] small { color: #a0d8a5; }
+.primitive p, .primitive code { display: block; margin: 0 9px 9px; font-size: 11px; overflow-wrap: anywhere; line-height: 1.4; }
+.primitive code { color: var(--accent); }
+.reveal { margin: 0 0 16px; padding: 18px; border-radius: 6px; background: radial-gradient(ellipse at center,#344939,#182c23); animation: revealIn .8s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes revealIn { from { opacity: .2; transform: scale(.97); } }
+.revealHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.revealHead span:last-child { font-size: 9px; color: var(--muted); }
+.arrayWindow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; max-width: 570px; margin: 17px auto 0; }
+.arrayCell { min-width: 0; border: 1px dashed #71887a; padding: 5px; border-radius: 4px; color: var(--muted); }
+.arrayCell[data-current="true"] { border: 2px solid var(--accent); background: #6f603330; color: var(--accent); }
+.arrayCell .arrayMarker { height: 15px; font-size: 9px; letter-spacing: 0; color: inherit; }
+.arrayCell b { font-size: 12px; }
+.miniFactory { height: 45px; display: flex; justify-content: center; align-items: end; gap: 3px; opacity: .25; border-bottom: 2px solid #758a7b; }
+.miniFactory i { width: 22%; height: 22px; background: #8ba494; border: 1px solid #b5c5b0; }
+.miniFactory i:first-child { height: 33px; }
+.miniFactory i:last-child { height: 14px; }
+.arrayCell[data-current="true"] .miniFactory { opacity: 1; }
+.reveal .punchline { color: #f0c86c; font: 650 17px/1.4 system-ui,sans-serif; }
+.reveal pre { display: inline-block; text-align: left; margin: 14px auto 0; font-size: clamp(9px, 2.5vw, 12px); background: #0f201b; padding: 12px; border-radius: 4px; white-space: pre-wrap; }
+@media (min-width: 1100px) { .floor { min-height: 410px; } .track { height: 98px; } .rail { top: 35px; } .machine { height: 88px; } .trackArrow { top: 32px; } }
+@media (max-width: 900px) { .panels { grid-template-columns: 1fr; } .primitiveGrid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (max-width: 540px) { .primitiveGrid { grid-template-columns: repeat(2,minmax(0,1fr)); } .agentCard { flex-wrap: wrap; } .agentState { margin-left: 0; flex-basis: 100%; text-align: left; } .floor { padding: 13px; } .bayLabels { font-size: 12px; gap: 5px; } .machineHardware { width: 17%; right: 5px; } .machine small { max-width: 80%; font-size: 9px; } .floorFooter { font-size: 9px; } .revealHead span { letter-spacing: .03em; } }
+@media (prefers-reduced-motion: reduce) { .console *, .console *::before, .console *::after { animation: none !important; transition: none !important; } }
+
+/* Each dialogue group is an atomic event; local motion only staggers its lines. */
+.transmission .dialogue { animation: radioIn .3s ease-out both; }
+.transmission .dialogue:nth-of-type(2) { animation-delay: .05s; }
+.transmission .dialogue:nth-of-type(3) { animation-delay: .12s; }
+.transmission .dialogue:nth-of-type(4) { animation-delay: .19s; }
+.transmission .dialogue:nth-of-type(5) { animation-delay: .26s; }
+.sourceLink { display: block; color: var(--accent); text-underline-offset: 3px; }
+.sourceLink:hover { color: white; }
